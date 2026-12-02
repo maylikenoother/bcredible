@@ -1,8 +1,8 @@
-# CAS Ready
+# Bcredible
 
-CAS Ready is a practice app for the recorded pre-CAS credibility interview that many UK universities ask international applicants to pass before they issue a Confirmation of Acceptance for Studies (CAS).
+Bcredible is a practice app for the recorded pre-CAS credibility interview that many UK universities ask international applicants to pass before they issue a Confirmation of Acceptance for Studies (CAS).
 
-A question appears on screen. You get a short time to read it. Recording then starts on its own and stops when the timer ends. A full mock does not let you record the answer again. Afterwards you get a practice score, notes on the answer, and a PDF.
+A question appears on screen. You get a short time to read it, then press **Record now** (or wait and recording starts on its own). Every question has the same standard answer time, set in `src/lib/timing.ts` (90 seconds). You can press **Finish answer** early. A full mock does not let you record the answer again. Afterwards you get a practice score, notes on the answer, and a PDF.
 
 It is practice software. It does not predict a CAS, a visa, or a university decision, and it does not judge honesty, emotion, or personality.
 
@@ -13,15 +13,15 @@ The drawings in the interface are listed in [CREDITS.md](CREDITS.md).
 ## What a student can do
 
 - Create an account with an email code. There is no password.
-- Save a course profile. Answers are checked against that profile and against the stored course record.
+- Save a course profile, including who referred them (agent, university, or other organisation) and the name of the referrer. Sponsor income is entered in GBP. A notification confirms the profile is saved. Answers are checked against that profile and against the stored course record.
 - Take **one free question** and see the full feedback for it.
-- Subscribe to run a full **mock** (no re-record, questions drawn from the bank) or **practice** (hints and re-record).
+- Buy a practice pack to run full sessions: a **mock** (no re-record, questions drawn from the bank) or **practice** (hints and re-record). Each session uses one session from the pack.
 - Check the camera, microphone, brightness, and background noise before recording. Brightness is an average of the picture. The app does not look at faces.
 - If the camera is blocked, continue by typing the answer.
 - Read a report with topic scores, a Green / Amber / Red band when there is enough text to score, the transcript, and a PDF.
 - Delete the whole account, including recordings.
 
-Mock interviews and practice mode stay locked until Stripe confirms the subscription. The success page does not unlock anything by itself.
+Full sessions stay locked until Stripe confirms the payment. The success page does not unlock anything by itself.
 
 ## What you need before it will run
 
@@ -37,7 +37,7 @@ You do not need Docker. The steps below use a hosted Supabase project. A local S
 
 ```bash
 git clone <this-repository>
-cd cas-ready
+cd bcredible
 npm install
 cp .env.example .env.local
 ```
@@ -68,8 +68,9 @@ The service role key bypasses row level security. It must only live in `.env.loc
 2. Paste the whole of `supabase/migrations/20261126120000_schema.sql` and run it.
 3. New query. Paste the whole of `supabase/migrations/20261126120100_seed.sql` and run it.
 4. New query. Paste the whole of `supabase/migrations/20261126150000_clerk_auth.sql` and run it. This stores Clerk user ids and checks `auth.jwt()->>'sub'` on every private row.
+5. New query. Paste the whole of `supabase/migrations/20261202200000_session_packs_and_referral.sql` and run it. This adds the practice packs table (one row per paid checkout), the functions that use and return a session, and the referral columns on the student profile. Run it before you deploy this version, because the profile and the paywall read these columns and tables.
 
-That creates the question bank (39 questions), the University of Lincoln profile, the maintenance figures, and the two plans. It also creates a private Storage bucket named `recordings`.
+That creates the question bank (39 questions), the University of Lincoln profile, and the maintenance figures. It also creates a private Storage bucket named `recordings`.
 
 If the storage section reports an error, open **Storage**, create a bucket named `recordings`, set it to **private**, and run the schema file again. The policy statements skip themselves if they already exist.
 
@@ -130,16 +131,12 @@ The model is instructed not to predict a CAS or a visa, and not to judge honesty
 
 Stay in **test mode** (the switch in the Stripe dashboard) until you have decided to take real payments.
 
-1. **Product catalogue → Add product**.
-   - Name: `CAS Ready Starter`.
-   - Price: £9.99, recurring, monthly.
-   - Copy the price ID (`price_...`) into `STRIPE_PRICE_STARTER`.
-2. Second product.
-   - Name: `CAS Ready Ready`.
-   - Price: £24.99, recurring, monthly.
-   - Copy the price ID into `STRIPE_PRICE_READY`.
-3. **Developers → API keys**. Copy the secret key (`sk_test_...`) into `STRIPE_SECRET_KEY`.
-4. Install the [Stripe CLI](https://stripe.com/docs/stripe-cli) for local webhooks:
+1. **Product catalogue → Add product**. Create three products. Each price is **one-time** (not recurring), in GBP.
+   - `Bcredible One-off practice`, £9.99. Copy the price ID (`price_...`) into `STRIPE_PRICE_SINGLE`. Gives 1 session.
+   - `Bcredible Up to 2 sessions`, £16.99. Copy the price ID into `STRIPE_PRICE_TWO`. Gives 2 sessions.
+   - `Bcredible Up to 5 sessions`, £29.99. Copy the price ID into `STRIPE_PRICE_FIVE`. Gives 5 sessions.
+2. **Developers → API keys**. Copy the secret key (`sk_test_...`) into `STRIPE_SECRET_KEY`.
+3. Install the [Stripe CLI](https://stripe.com/docs/stripe-cli) for local webhooks:
 
 ```bash
 stripe login
@@ -150,15 +147,13 @@ The CLI prints a webhook signing secret (`whsec_...`). Put that in `STRIPE_WEBHO
 
 On Vercel you will create a different webhook endpoint (step 6). The local secret and the Vercel secret are not the same.
 
-5. **Settings → Billing → Customer portal**. Turn the portal on and allow customers to cancel. The “Manage the subscription” button needs this.
-
-Starter includes 4 full mock interviews per billing period, plus practice mode. Ready includes unlimited mocks and practice mode. The free question is not part of Stripe. A mock that is abandoned before any answer is saved returns one interview to the allowance.
+These are one-off payments, so there is no renewal and no customer portal. A pack is added to the account only when the signed `checkout.session.completed` webhook says the payment is paid. Buying a second pack adds to the first. A session is used when a mock or practice interview starts, and is returned if the interview fails to start or is abandoned before any answer is saved. The free question is separate from the packs.
 
 Paystack and Flutterwave are named in the code (`BILLING_PROVIDER`) so a later version can add them for cards and transfers that students in Nigeria and nearby countries actually use. They do not take payment in this version. Leave `BILLING_PROVIDER=stripe`.
 
 Test card: `4242 4242 4242 4242`, any future expiry, any CVC, any postcode.
 
-After paying, refresh the billing page. The plan becomes active only when the webhook has been accepted. If it stays inactive, the Stripe CLI window will show the error.
+After paying, refresh the billing page. The sessions appear only when the webhook has been accepted. If it stays inactive, the Stripe CLI window will show the error.
 
 ## 5. Run the checks
 
@@ -182,7 +177,7 @@ Unit tests cover the rubric, the maintenance calculator, question selection, the
 6. In Clerk, set the webhook endpoint to `https://YOUR-APP.vercel.app/api/webhooks/clerk` for `user.created`, `user.updated`, and `user.deleted`. In Supabase, add Clerk as a third-party auth provider with domain `boss-minnow-9913.clerk.accounts.dev`.
 7. In Stripe **Developers → Webhooks → Add endpoint**:
    - URL: `https://YOUR-APP.vercel.app/api/billing/webhook`
-   - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`
+   - Events: `checkout.session.completed`
    - Copy that endpoint’s signing secret into the Vercel `STRIPE_WEBHOOK_SECRET` and redeploy.
 8. Vercel Cron calls `/api/cron/retention` once a day. It only runs if `CRON_SECRET` is set. The request must send `Authorization: Bearer <CRON_SECRET>`. Vercel Cron does not add that header by itself on every plan. If the job is not authorised, call the URL from a scheduler that can set the header, or add the header in a Vercel cron proxy you control. Until it runs, use **Settings → Delete everything** and the 90-day dates stored on each answer. Scores are kept when the job runs; video, transcript, and model notes are cleared.
 
@@ -266,7 +261,7 @@ npx supabase db reset
 
 ## Open points for the owner
 
-- Confirm the monthly prices (£9.99 with 4 mocks, £24.99 with unlimited mocks) and whether practice mode should stay inside the subscription.
+- Confirm the pack prices (£9.99 for 1 session, £16.99 for 2, £29.99 for 5) and the standard answer time (90 seconds, in `src/lib/timing.ts`).
 - Confirm Lincoln as the first university, and which courses to add next.
 - Have an admissions or compliance person review the questions, the hints, and the Green / Amber / Red bands.
 - Re-check GOV.UK maintenance figures on and after 30 November 2026, then update `/admin`.

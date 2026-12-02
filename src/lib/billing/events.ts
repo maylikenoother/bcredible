@@ -1,6 +1,4 @@
-import type { PlanCode } from "@/lib/plans";
-
-export type SubscriptionStatus = "incomplete" | "trialing" | "active" | "past_due" | "canceled" | "unpaid";
+import { PLAN_CODES, type PlanCode } from "@/lib/plans";
 
 export type NormalizedBillingEvent =
   | {
@@ -8,90 +6,38 @@ export type NormalizedBillingEvent =
       eventId: string;
       userId: string;
       planCode: PlanCode;
-      customerId: string;
-      subscriptionId: string;
-      periodEnd: string | null;
+      checkoutId: string;
       paid: boolean;
-    }
-  | {
-      kind: "subscription_updated";
-      eventId: string;
-      subscriptionId: string;
-      userId: string | null;
-      status: SubscriptionStatus;
-      periodEnd: string | null;
-      planCode: PlanCode | null;
-    }
-  | {
-      kind: "subscription_deleted";
-      eventId: string;
-      subscriptionId: string;
     }
   | { kind: "ignored"; eventId: string };
 
-export type StoredSubscription = {
+export type StoredPack = {
   userId: string;
   provider: "stripe";
-  providerCustomerId: string | null;
-  providerSubscriptionId: string;
+  providerCheckoutId: string;
   planCode: PlanCode;
-  status: SubscriptionStatus;
-  currentPeriodEnd: string | null;
-  mockQuota: number | null;
-  mocksRemaining: number | null;
+  sessionsTotal: number;
+  sessionsRemaining: number;
 };
 
-type PlanQuota = { code: PlanCode; mockQuota: number | null };
+type PlanSessions = { code: PlanCode; sessions: number };
 
-export function subscriptionFromCheckout(
+// A pack is stored only for a checkout that Stripe says is paid, and only if the plan in the
+// checkout metadata matches a known plan. The success page never grants sessions by itself.
+export function packFromCheckout(
   event: Extract<NormalizedBillingEvent, { kind: "checkout_completed" }>,
-  plan: PlanQuota,
-): StoredSubscription | null {
+  plan: PlanSessions,
+): StoredPack | null {
   if (!event.paid) return null;
   if (event.planCode !== plan.code) return null;
+  if (!Number.isInteger(plan.sessions) || plan.sessions < 1) return null;
   return {
     userId: event.userId,
     provider: "stripe",
-    providerCustomerId: event.customerId,
-    providerSubscriptionId: event.subscriptionId,
+    providerCheckoutId: event.checkoutId,
     planCode: plan.code,
-    status: "active",
-    currentPeriodEnd: event.periodEnd,
-    mockQuota: plan.mockQuota,
-    mocksRemaining: plan.mockQuota,
-  };
-}
-
-export function subscriptionFromUpdate(
-  event: Extract<NormalizedBillingEvent, { kind: "subscription_updated" }>,
-  existing: StoredSubscription | null,
-  plan: PlanQuota | null,
-): StoredSubscription | null {
-  const userId = existing?.userId || event.userId || "";
-  if (!userId) return null;
-  const planCode = event.planCode ?? existing?.planCode ?? plan?.code ?? null;
-  if (!planCode) return null;
-  const quota = plan && plan.code === planCode ? plan.mockQuota : (existing?.mockQuota ?? plan?.mockQuota ?? null);
-  const periodChanged = Boolean(event.periodEnd && existing?.currentPeriodEnd && event.periodEnd !== existing.currentPeriodEnd);
-  const refill = event.status === "active" && periodChanged;
-  return {
-    userId,
-    provider: "stripe",
-    providerCustomerId: existing?.providerCustomerId ?? null,
-    providerSubscriptionId: event.subscriptionId,
-    planCode,
-    status: event.status,
-    currentPeriodEnd: event.periodEnd ?? existing?.currentPeriodEnd ?? null,
-    mockQuota: quota,
-    mocksRemaining: refill ? quota : (existing?.mocksRemaining ?? quota),
-  };
-}
-
-export function subscriptionFromDeletion(existing: StoredSubscription): StoredSubscription {
-  return {
-    ...existing,
-    status: "canceled",
-    mocksRemaining: 0,
+    sessionsTotal: plan.sessions,
+    sessionsRemaining: plan.sessions,
   };
 }
 
@@ -105,28 +51,17 @@ function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function periodEndIso(value: unknown): string | null {
-  if (typeof value !== "number") return null;
-  return new Date(value * 1000).toISOString();
-}
-
-function statusOf(value: unknown): SubscriptionStatus {
-  const allowed: SubscriptionStatus[] = ["incomplete", "trialing", "active", "past_due", "canceled", "unpaid"];
-  return allowed.includes(value as SubscriptionStatus) ? (value as SubscriptionStatus) : "incomplete";
-}
-
 function planCodeOf(value: unknown): PlanCode | null {
-  return value === "starter_monthly" || value === "ready_monthly" ? value : null;
+  return PLAN_CODES.includes(value as PlanCode) ? (value as PlanCode) : null;
 }
 
 export function normaliseStripeEvent(event: StripeLikeEvent): NormalizedBillingEvent {
   const object = event.data.object;
-  if (event.type === "checkout.session.completed") {
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const userId = asString(object.client_reference_id) ?? asString(metadata(object).user_id);
     const planCode = planCodeOf(metadata(object).plan_code);
-    const subscriptionId = asString(object.subscription);
-    const customerId = asString(object.customer);
-    if (!userId || !planCode || !subscriptionId || !customerId) {
+    const checkoutId = asString(object.id);
+    if (!userId || !planCode || !checkoutId || object.mode !== "payment") {
       return { kind: "ignored", eventId: event.id };
     }
     return {
@@ -134,33 +69,10 @@ export function normaliseStripeEvent(event: StripeLikeEvent): NormalizedBillingE
       eventId: event.id,
       userId,
       planCode,
-      customerId,
-      subscriptionId,
-      periodEnd: null,
+      checkoutId,
       paid: object.payment_status === "paid",
     };
   }
-
-  if (event.type === "customer.subscription.updated" || event.type === "customer.subscription.created") {
-    const subscriptionId = asString(object.id);
-    if (!subscriptionId) return { kind: "ignored", eventId: event.id };
-    return {
-      kind: "subscription_updated",
-      eventId: event.id,
-      subscriptionId,
-      userId: asString(metadata(object).user_id),
-      status: statusOf(object.status),
-      periodEnd: periodEndIso(object.current_period_end),
-      planCode: planCodeOf(metadata(object).plan_code),
-    };
-  }
-
-  if (event.type === "customer.subscription.deleted") {
-    const subscriptionId = asString(object.id);
-    if (!subscriptionId) return { kind: "ignored", eventId: event.id };
-    return { kind: "subscription_deleted", eventId: event.id, subscriptionId };
-  }
-
   return { kind: "ignored", eventId: event.id };
 }
 

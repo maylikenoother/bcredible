@@ -4,7 +4,7 @@ import { apiUserEmail, apiUserId } from "@/lib/api-user";
 import { ensureProfile } from "@/lib/ensure-profile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { asNumber, asRow, asString } from "@/lib/text";
+import { asNumber, asRow, asRows, asString } from "@/lib/text";
 
 export async function requireUser() {
   const userId = await apiUserId();
@@ -54,29 +54,20 @@ function emptyProfile(userId: string) {
 
 export type LoadedProfile = Awaited<ReturnType<typeof loadProfile>>;
 
-export async function loadSubscription(userId: string) {
+export async function loadSessionCredits(userId: string): Promise<{ remaining: number; purchased: number }> {
   const admin = createAdminClient();
   if (!admin) {
-    console.error("[subscription] step=read", "missing");
-    return null;
+    console.error("[session_packs] step=read", "missing");
+    return { remaining: 0, purchased: 0 };
   }
   const { data, error } = await admin
-    .from("subscriptions")
-    .select("status, plan_code, mock_quota, mocks_remaining, current_period_end, provider_customer_id")
-    .eq("user_id", userId)
-    .in("status", ["active", "trialing", "past_due", "canceled"])
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) console.error("[subscription] step=read", error.code, error.message);
-  const row = asRow(data);
-  if (!row) return null;
+    .from("session_packs")
+    .select("sessions_total, sessions_remaining")
+    .eq("user_id", userId);
+  if (error) console.error("[session_packs] step=read", error.code, error.message);
+  const rows = asRows(data);
   return {
-    status: asString(row.status) ?? "",
-    planCode: asString(row.plan_code),
-    mockQuota: asNumber(row.mock_quota),
-    mocksRemaining: asNumber(row.mocks_remaining),
-    periodEnd: asString(row.current_period_end),
-    customerId: asString(row.provider_customer_id),
+    remaining: rows.reduce((sum, row) => sum + (asNumber(row.sessions_remaining) ?? 0), 0),
+    purchased: rows.reduce((sum, row) => sum + (asNumber(row.sessions_total) ?? 0), 0),
   };
 }

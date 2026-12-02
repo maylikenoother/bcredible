@@ -3,13 +3,7 @@ import { ensureProfile } from "@/lib/ensure-profile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BillingNotReadyError, readStripeWebhook } from "@/lib/billing/provider";
 import { planByCode } from "@/lib/plans";
-import {
-  subscriptionFromCheckout,
-  subscriptionFromDeletion,
-  subscriptionFromUpdate,
-  type StoredSubscription,
-} from "@/lib/billing/events";
-import { asNumber, asRow, asRows, asString } from "@/lib/text";
+import { packFromCheckout } from "@/lib/billing/events";
 
 export const runtime = "nodejs";
 
@@ -42,22 +36,23 @@ export async function POST(request: Request) {
   try {
     if (event.kind === "checkout_completed") {
       const plan = planByCode(event.planCode);
-      const row = plan ? subscriptionFromCheckout(event, { code: plan.code, mockQuota: plan.mockQuota }) : null;
-      if (row) await upsertSubscription(admin, row);
-    }
-    if (event.kind === "subscription_updated") {
-      const existing = await loadSubscription(admin, event.subscriptionId);
-      const plan = event.planCode ? planByCode(event.planCode) : existing ? planByCode(existing.planCode) : undefined;
-      const row = subscriptionFromUpdate(
-        event,
-        existing,
-        plan ? { code: plan.code, mockQuota: plan.mockQuota } : null,
-      );
-      if (row?.userId) await upsertSubscription(admin, row);
-    }
-    if (event.kind === "subscription_deleted") {
-      const existing = await loadSubscription(admin, event.subscriptionId);
-      if (existing) await upsertSubscription(admin, subscriptionFromDeletion(existing));
+      const pack = plan ? packFromCheckout(event, { code: plan.code, sessions: plan.sessions }) : null;
+      if (pack) {
+        await ensureProfile(pack.userId, null);
+        // provider_checkout_id is unique, so a repeated delivery of the same checkout cannot add sessions twice.
+        const { error } = await admin.from("session_packs").upsert(
+          {
+            user_id: pack.userId,
+            provider: pack.provider,
+            provider_checkout_id: pack.providerCheckoutId,
+            plan_code: pack.planCode,
+            sessions_total: pack.sessionsTotal,
+            sessions_remaining: pack.sessionsRemaining,
+          },
+          { onConflict: "provider_checkout_id", ignoreDuplicates: true },
+        );
+        if (error) throw error;
+      }
     }
   } catch (error) {
     console.error("billing apply failed", error instanceof Error ? error.name : "unknown");
@@ -66,62 +61,4 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ received: true });
-}
-
-async function loadSubscription(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  subscriptionId: string,
-): Promise<StoredSubscription | null> {
-  const { data } = await admin.from("subscriptions").select("*").eq("provider_subscription_id", subscriptionId).maybeSingle();
-  const row = asRow(data);
-  if (!row) return null;
-  const planCode = asString(row.plan_code);
-  if (planCode !== "starter_monthly" && planCode !== "ready_monthly") return null;
-  const status = asString(row.status);
-  return {
-    userId: asString(row.user_id) ?? "",
-    provider: "stripe",
-    providerCustomerId: asString(row.provider_customer_id),
-    providerSubscriptionId: asString(row.provider_subscription_id) ?? subscriptionId,
-    planCode,
-    status: status === "active" || status === "trialing" || status === "past_due" || status === "canceled" || status === "unpaid" || status === "incomplete" ? status : "incomplete",
-    currentPeriodEnd: asString(row.current_period_end),
-    mockQuota: asNumber(row.mock_quota),
-    mocksRemaining: asNumber(row.mocks_remaining),
-  };
-}
-
-async function upsertSubscription(admin: NonNullable<ReturnType<typeof createAdminClient>>, row: StoredSubscription) {
-  if (row.userId) await ensureProfile(row.userId, null);
-  if (row.status === "active" || row.status === "trialing") {
-    await admin
-      .from("subscriptions")
-      .update({ status: "canceled", mocks_remaining: 0 })
-      .eq("user_id", row.userId)
-      .in("status", ["active", "trialing"])
-      .neq("provider_subscription_id", row.providerSubscriptionId);
-  }
-  const { data: existing } = await admin
-    .from("subscriptions")
-    .select("id")
-    .eq("provider_subscription_id", row.providerSubscriptionId)
-    .maybeSingle();
-  const payload = {
-    user_id: row.userId,
-    provider: row.provider,
-    provider_customer_id: row.providerCustomerId,
-    provider_subscription_id: row.providerSubscriptionId,
-    plan_code: row.planCode,
-    status: row.status,
-    current_period_end: row.currentPeriodEnd,
-    mock_quota: row.mockQuota,
-    mocks_remaining: row.mocksRemaining,
-  };
-  if (asRows(existing ? [existing] : []).length > 0) {
-    const { error } = await admin.from("subscriptions").update(payload).eq("provider_subscription_id", row.providerSubscriptionId);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await admin.from("subscriptions").insert(payload);
-  if (error) throw error;
 }

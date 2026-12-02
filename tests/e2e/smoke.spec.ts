@@ -10,7 +10,7 @@ test("home page explains the practice limit", async ({ page }) => {
 test("pricing, privacy, and terms are public", async ({ page }) => {
   await page.goto("/pricing");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("One free question");
-  await expect(page.getByText("Starter")).toBeVisible();
+  await expect(page.getByText("One-off practice")).toBeVisible();
   await page.goto("/privacy");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Privacy notice");
   await expect(page.getByText("does not detect faces")).toBeVisible();

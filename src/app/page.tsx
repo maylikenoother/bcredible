@@ -4,10 +4,10 @@ import Link from "next/link";
 import { Disclaimer, SiteFooter, SiteHeader } from "@/components/site";
 
 export const metadata: Metadata = {
-  title: { absolute: "CAS Ready · Practise the UK Pre-CAS credibility interview" },
+  title: { absolute: "Bcredible · Practise the UK Pre-CAS credibility interview" },
   description: "Rehearse the UK university Pre-CAS credibility interview. Answer by voice or text and get scored feedback before the real call. Practice only: it does not predict a CAS or a visa.",
   openGraph: {
-    title: "CAS Ready · Practise the UK Pre-CAS credibility interview",
+    title: "Bcredible · Practise the UK Pre-CAS credibility interview",
     description: "International students rehearse the real interview format, answer by voice or text, and get scored feedback before the real call.",
     type: "website",
     locale: "en_GB",
@@ -120,7 +120,7 @@ export default function HomePage() {
           <section className="section" aria-labelledby="price-heading">
             <div className="teaser stack">
               <h2 id="price-heading">Start with one free question</h2>
-              <p>You get the score and the notes for that answer. A subscription covers full mocks.</p>
+              <p>You get the score and the notes for that answer. A practice pack covers full interview sessions.</p>
               <Link className="btn btn-secondary" href="/pricing">See plans</Link>
             </div>
           </section>
@@ -129,7 +129,7 @@ export default function HomePage() {
             <h2 id="faq-heading">Questions</h2>
             <details>
               <summary>Is this the official interview?</summary>
-              <p>No. CAS Ready is independent practice. It is not affiliated with UKVI, Enroly, or any university, and it does not predict a CAS or a visa outcome.</p>
+              <p>No. Bcredible is independent practice. It is not affiliated with UKVI, Enroly, or any university, and it does not predict a CAS or a visa outcome.</p>
             </details>
             <details>
               <summary>How is my data used?</summary>
@@ -145,7 +145,7 @@ export default function HomePage() {
             </details>
             <details>
               <summary>What&apos;s in the free trial?</summary>
-              <p>One timed question, with the score and notes for that answer. A full mock needs a subscription.</p>
+              <p>One timed question, with the score and notes for that answer. A full session needs a practice pack.</p>
             </details>
           </section>
         </div>

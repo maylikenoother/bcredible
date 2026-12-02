@@ -15,7 +15,7 @@ export function assertBillingProvider() {
   }
 }
 
-export async function createSubscriptionCheckout(input: {
+export async function createPackCheckout(input: {
   userId: string;
   email: string;
   planCode: PlanCode;
@@ -31,28 +31,16 @@ export async function createSubscriptionCheckout(input: {
   if (!price) throw new BillingNotReadyError(`${plan.stripePriceEnv} is not set.`);
   const stripe = new Stripe(env.secretKey);
   const session = await stripe.checkout.sessions.create({
-    mode: "subscription",
+    mode: "payment",
     customer_email: input.email,
     client_reference_id: input.userId,
     line_items: [{ price, quantity: 1 }],
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
     metadata: { user_id: input.userId, plan_code: plan.code },
-    subscription_data: { metadata: { user_id: input.userId, plan_code: plan.code } },
+    payment_intent_data: { metadata: { user_id: input.userId, plan_code: plan.code } },
   });
   if (!session.url) throw new BillingNotReadyError("Stripe did not return a checkout URL.");
-  return session.url;
-}
-
-export async function createPortalUrl(customerId: string, returnUrl: string): Promise<string> {
-  assertBillingProvider();
-  const env = stripeEnv();
-  if (!env) throw new BillingNotReadyError("Stripe keys are not set.");
-  const stripe = new Stripe(env.secretKey);
-  const session = await stripe.billingPortal.sessions.create({
-    customer: customerId,
-    return_url: returnUrl,
-  });
   return session.url;
 }
 

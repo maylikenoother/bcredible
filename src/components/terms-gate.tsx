@@ -7,7 +7,7 @@ export function TermsGate({ nextPath, error }: { nextPath: string; error: string
   return (
     <section className="card stack" style={{ maxWidth: 640 }}>
       <h1>Before you start</h1>
-      <p>CAS Ready stores your practice answers so you can see them later. Read the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy notice</Link>.</p>
+      <p>Bcredible stores your practice answers so you can see them later. Read the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy notice</Link>.</p>
       <form className="stack" action={acceptTermsAction}>
         <input type="hidden" name="next" value={nextPath} />
         <label className="check">

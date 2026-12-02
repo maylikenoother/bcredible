@@ -1,48 +1,25 @@
 export type SessionMode = "trial" | "practice" | "mock";
 
-export type SubscriptionSnapshot = {
-  status: string;
-  mockQuota: number | null;
-  mocksRemaining: number | null;
-  periodEnd: string | null;
-};
-
 export type AccessDecision =
-  | { ok: true; consume: "trial" | "mock" | "practice" }
-  | { ok: false; reason: "trial_used" | "subscription_required" | "no_mocks_left" };
+  | { ok: true; consume: "trial" | "credit" }
+  | { ok: false; reason: "trial_used" | "no_sessions_left" };
 
-const OPEN_STATUSES = new Set(["active", "trialing"]);
-
+// The free question is separate. Every other session uses one session from a purchased pack.
 export function decideAccess(input: {
   mode: SessionMode;
   trialConsumed: boolean;
-  subscription: SubscriptionSnapshot | null;
-  now?: Date;
+  sessionsRemaining: number;
 }): AccessDecision {
   if (input.mode === "trial") {
     return input.trialConsumed ? { ok: false, reason: "trial_used" } : { ok: true, consume: "trial" };
   }
-
-  const subscription = input.subscription;
-  const now = input.now ?? new Date();
-  const periodOk =
-    !subscription?.periodEnd || new Date(subscription.periodEnd).getTime() > now.getTime();
-  const open = Boolean(subscription && OPEN_STATUSES.has(subscription.status) && periodOk);
-  if (!open) return { ok: false, reason: "subscription_required" };
-
-  if (input.mode === "practice") return { ok: true, consume: "practice" };
-
-  if (subscription?.mockQuota == null) return { ok: true, consume: "mock" };
-  if ((subscription?.mocksRemaining ?? 0) > 0) return { ok: true, consume: "mock" };
-  return { ok: false, reason: "no_mocks_left" };
+  if (input.sessionsRemaining > 0) return { ok: true, consume: "credit" };
+  return { ok: false, reason: "no_sessions_left" };
 }
 
-export function accessMessage(reason: "trial_used" | "subscription_required" | "no_mocks_left"): string {
+export function accessMessage(reason: "trial_used" | "no_sessions_left"): string {
   if (reason === "trial_used") {
-    return "The free question has already been used. A subscription unlocks full mock interviews and practice.";
+    return "The free question has already been used. Buy a practice pack to run a full interview session.";
   }
-  if (reason === "no_mocks_left") {
-    return "The mock interviews included in this billing period have been used. Practice mode is still open, or you can wait until the subscription renews.";
-  }
-  return "A full mock interview and further practice need an active subscription. The free question stays available until it is used.";
+  return "You have no practice sessions left. Buy a practice pack on the Subscription page to run a full interview session. The free question stays available until it is used.";
 }

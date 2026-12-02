@@ -8,6 +8,7 @@ import { aggregateAnswers, scoreAnswer } from "@/lib/scoring";
 import { bandLabel } from "@/lib/bands";
 import { startSessionSchema, answerPayloadSchema } from "@/lib/validation";
 import { retentionDays } from "@/lib/env";
+import { ANSWER_SECONDS, PREP_SECONDS } from "@/lib/timing";
 import { transcribeAndCoach, coachReport } from "@/lib/gemini/client";
 import {
   asNumber,
@@ -39,13 +40,8 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
     .eq("user_id", userId)
     .maybeSingle();
   const student = asRow(studentData);
-  const { data: subscriptionData } = await admin
-    .from("subscriptions")
-    .select("status, mock_quota, mocks_remaining, current_period_end")
-    .eq("user_id", userId)
-    .in("status", ["active", "trialing"])
-    .maybeSingle();
-  const subscription = asRow(subscriptionData);
+  const { data: packData } = await admin.from("session_packs").select("sessions_remaining").eq("user_id", userId);
+  const sessionsRemaining = asRows(packData).reduce((sum, row) => sum + (asNumber(row.sessions_remaining) ?? 0), 0);
 
   const { data: openData } = await admin
     .from("sessions")
@@ -63,22 +59,15 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
   const decision = decideAccess({
     mode,
     trialConsumed: profile?.trial_consumed === true,
-    subscription: subscription
-      ? {
-          status: asString(subscription.status) ?? "",
-          mockQuota: asNumber(subscription.mock_quota),
-          mocksRemaining: asNumber(subscription.mocks_remaining),
-          periodEnd: asString(subscription.current_period_end),
-        }
-      : null,
+    sessionsRemaining,
   });
   if (!decision.ok) return { ok: false, status: 402, error: accessMessage(decision.reason) };
 
   let creditConsumed = false;
-  if (decision.consume === "mock") {
-    const { data: creditData, error: creditError } = await admin.rpc("consume_mock_credit", { p_user_id: userId });
+  if (decision.consume === "credit") {
+    const { data: creditData, error: creditError } = await admin.rpc("consume_session_credit", { p_user_id: userId });
     if (creditError || asRows(creditData).length === 0) {
-      return { ok: false, status: 402, error: accessMessage("no_mocks_left") };
+      return { ok: false, status: 402, error: accessMessage("no_sessions_left") };
     }
     creditConsumed = true;
   }
@@ -102,7 +91,7 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
     categories: mode === "practice" ? parsed.data.categories : undefined,
   });
   if (selected.length === 0) {
-    if (creditConsumed) await admin.rpc("refund_mock_credit", { p_user_id: userId });
+    if (creditConsumed) await admin.rpc("refund_session_credit", { p_user_id: userId });
     return { ok: false, status: 500, error: "The question bank is empty. Run the seed migration." };
   }
 
@@ -116,8 +105,8 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
       status: "ready",
       university_id: context.universityId,
       course_id: context.courseId,
-      answer_seconds: parsed.data.answerSeconds,
-      prep_seconds: 15,
+      answer_seconds: ANSWER_SECONDS,
+      prep_seconds: PREP_SECONDS,
       question_count: selected.length,
       partial,
       credit_consumed: creditConsumed,
@@ -127,7 +116,7 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
   const session = asRow(sessionData);
   const sessionId = asString(session?.id);
   if (sessionError || !sessionId) {
-    if (creditConsumed) await admin.rpc("refund_mock_credit", { p_user_id: userId });
+    if (creditConsumed) await admin.rpc("refund_session_credit", { p_user_id: userId });
     return { ok: false, status: 500, error: "The interview could not be started." };
   }
 
@@ -140,7 +129,7 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
   const { error: questionError } = await admin.from("session_questions").insert(rows);
   if (questionError) {
     await admin.from("sessions").delete().eq("id", sessionId);
-    if (creditConsumed) await admin.rpc("refund_mock_credit", { p_user_id: userId });
+    if (creditConsumed) await admin.rpc("refund_session_credit", { p_user_id: userId });
     return { ok: false, status: 500, error: "The questions could not be saved." };
   }
 
@@ -203,7 +192,7 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
   const scored = scoreAnswer({
     transcript,
     durationMs: parsed.data.durationMs,
-    answerSeconds: asNumber(session.answer_seconds) ?? 60,
+    answerSeconds: asNumber(session.answer_seconds) ?? ANSWER_SECONDS,
     speechDelayMs: parsed.data.speechDelayMs,
     longestSilenceMs: parsed.data.longestSilenceMs,
     speakingRatio: parsed.data.speakingRatio,
@@ -365,7 +354,7 @@ export async function abandonInterview(userId: string, sessionId: string): Promi
   const { count } = await admin.from("answers").select("id", { count: "exact", head: true }).eq("session_id", sessionId);
   let refunded = false;
   if ((count ?? 0) === 0 && session.credit_consumed === true) {
-    await admin.rpc("refund_mock_credit", { p_user_id: userId });
+    await admin.rpc("refund_session_credit", { p_user_id: userId });
     refunded = true;
   }
   await admin.from("sessions").update({ status: "abandoned", credit_consumed: refunded ? false : session.credit_consumed }).eq("id", sessionId);

@@ -58,7 +58,7 @@ export async function buildReportPdf(report: PdfReport): Promise<Uint8Array> {
     }
   };
 
-  draw("CAS Ready", 20, "bold");
+  draw("Bcredible", 20, "bold");
   draw("Practice interview report", 12, "regular", rgb(0.35, 0.32, 0.28));
   y -= 8;
   draw(
@@ -100,7 +100,7 @@ export async function buildReportPdf(report: PdfReport): Promise<Uint8Array> {
   }
   y -= 12;
   draw(
-    "CAS Ready is an independent practice tool. It is not the University, UKVI, or the Enroly CAS Shield interview. Recordings and transcripts are deleted on the retention schedule, or sooner if you delete your account.",
+    "Bcredible is an independent practice tool. It is not the University, UKVI, or the Enroly CAS Shield interview. Recordings and transcripts are deleted on the retention schedule, or sooner if you delete your account.",
     9,
     "regular",
     rgb(0.35, 0.32, 0.28),

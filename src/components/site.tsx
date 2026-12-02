@@ -4,7 +4,7 @@ export function SiteHeader() {
   return (
     <header className="site-header">
       <div className="site-header-inner">
-        <Link className="brand" href="/"><span className="logo-mark" aria-hidden="true">C</span> CAS Ready</Link>
+        <Link className="brand" href="/"><span className="logo-mark" aria-hidden="true">B</span> Bcredible</Link>
         <nav className="nav" aria-label="Public">
           <Link href="/pricing">Pricing</Link>
           <Link className="nav-quiet" href="/privacy">Privacy</Link>
@@ -20,7 +20,7 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="wrap">
-        <strong>CAS Ready</strong>
+        <strong>Bcredible</strong>
         <p className="small">
           Independent practice for the recorded pre-CAS credibility interview used by many UK universities.
           Not the University of Lincoln, not Enroly, not UKVI, and not a prediction of any CAS or visa decision.
@@ -40,7 +40,7 @@ export function Disclaimer({ compact = false }: { compact?: boolean }) {
     <p className="banner" role="note">
       {compact
         ? "Practice only. This score does not predict a CAS, a visa, or a university decision."
-        : "CAS Ready is practice. It does not decide, predict, or guarantee a Confirmation of Acceptance for Studies (CAS), a Student visa, or a place at a university."}
+        : "Bcredible is practice. It does not decide, predict, or guarantee a Confirmation of Acceptance for Studies (CAS), a Student visa, or a place at a university."}
     </p>
   );
 }
