@@ -11,7 +11,7 @@ const sans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: { default: "CAS Ready", template: "%s · CAS Ready" },
+  title: { default: "Bcredible", template: "%s · Bcredible" },
   description: "Timed practice for the UK university pre-CAS credibility interview. Practice only: it does not predict a CAS or a visa.",
 };
 

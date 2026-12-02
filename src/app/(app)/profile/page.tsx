@@ -43,6 +43,8 @@ export default async function ProfilePage() {
           accommodationCost: asNumber(student?.accommodation_cost_gbp)?.toString() ?? "",
           accommodationDistance: asString(student?.accommodation_distance) ?? "",
           careerGoal: asString(student?.career_goal) ?? "",
+          referralSource: asString(student?.referral_source) ?? "",
+          referralName: asString(student?.referral_name) ?? "",
           tuitionFee: asNumber(finance?.tuition_fee_gbp)?.toString() ?? "",
           depositPaid: asNumber(finance?.deposit_paid_gbp)?.toString() ?? "",
           sponsorName: asString(finance?.sponsor_name) ?? "",

@@ -19,7 +19,7 @@ export function DownloadReport({ sessionId }: { sessionId: string }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = "cas-ready-practice-report.pdf";
+    link.download = "bcredible-practice-report.pdf";
     link.click();
     URL.revokeObjectURL(url);
   }

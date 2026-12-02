@@ -1,5 +1,5 @@
 {
-  "name": "cas-ready",
+  "name": "bcredible",
   "private": true,
   "scripts": {
     "dev": "next dev",

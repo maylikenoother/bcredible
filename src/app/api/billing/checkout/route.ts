@@ -4,12 +4,13 @@ import { apiUserEmail, apiUserId } from "@/lib/api-user";
 import { ensureProfile } from "@/lib/ensure-profile";
 import { rateLimit } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/validation";
-import { BillingNotReadyError, createSubscriptionCheckout } from "@/lib/billing/provider";
+import { BillingNotReadyError, createPackCheckout } from "@/lib/billing/provider";
 import { appUrl } from "@/lib/env";
+import { PLAN_CODES } from "@/lib/plans";
 
 export const runtime = "nodejs";
 
-const bodySchema = z.object({ planCode: z.enum(["starter_monthly", "ready_monthly"]) });
+const bodySchema = z.object({ planCode: z.enum(PLAN_CODES) });
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "This action is not allowed from another site." }, { status: 403 });
@@ -21,9 +22,9 @@ export async function POST(request: Request) {
   const allowed = await rateLimit(`checkout:${userId}`, 10, 3600);
   if (!allowed) return NextResponse.json({ error: "Too many checkout attempts. Wait an hour and try again." }, { status: 429 });
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Choose a plan from the list." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Choose a practice pack from the list." }, { status: 400 });
   try {
-    const url = await createSubscriptionCheckout({
+    const url = await createPackCheckout({
       userId,
       email,
       planCode: parsed.data.planCode,

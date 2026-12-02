@@ -65,7 +65,7 @@ export async function GET(_request: Request, context: { params: Promise<{ sessio
   return new Response(Buffer.from(bytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="cas-ready-practice-report.pdf"`,
+      "Content-Disposition": `attachment; filename="bcredible-practice-report.pdf"`,
       "Cache-Control": "private, no-store",
     },
   });

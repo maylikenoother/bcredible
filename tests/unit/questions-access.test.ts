@@ -41,32 +41,16 @@ describe("question selection", () => {
 });
 
 describe("access", () => {
-  const active = { status: "active", mockQuota: 4, mocksRemaining: 2, periodEnd: "2099-01-01T00:00:00.000Z" };
-
-  it("allows one free question and then requires a subscription", () => {
-    expect(decideAccess({ mode: "trial", trialConsumed: false, subscription: null }).ok).toBe(true);
-    expect(decideAccess({ mode: "trial", trialConsumed: true, subscription: null })).toEqual({ ok: false, reason: "trial_used" });
-    expect(decideAccess({ mode: "mock", trialConsumed: false, subscription: null })).toEqual({ ok: false, reason: "subscription_required" });
+  it("allows one free question and then requires a practice pack", () => {
+    expect(decideAccess({ mode: "trial", trialConsumed: false, sessionsRemaining: 0 })).toEqual({ ok: true, consume: "trial" });
+    expect(decideAccess({ mode: "trial", trialConsumed: true, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "trial_used" });
+    expect(decideAccess({ mode: "mock", trialConsumed: false, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "no_sessions_left" });
   });
 
-  it("consumes a mock only when the subscription has interviews left", () => {
-    expect(decideAccess({ mode: "mock", trialConsumed: true, subscription: active })).toEqual({ ok: true, consume: "mock" });
-    expect(decideAccess({ mode: "practice", trialConsumed: true, subscription: active })).toEqual({ ok: true, consume: "practice" });
-    expect(decideAccess({
-      mode: "mock",
-      trialConsumed: true,
-      subscription: { ...active, mocksRemaining: 0 },
-    })).toEqual({ ok: false, reason: "no_mocks_left" });
-    expect(decideAccess({
-      mode: "mock",
-      trialConsumed: true,
-      subscription: { ...active, mockQuota: null, mocksRemaining: null },
-    })).toEqual({ ok: true, consume: "mock" });
-    expect(decideAccess({
-      mode: "mock",
-      trialConsumed: true,
-      subscription: { ...active, status: "past_due" },
-    })).toEqual({ ok: false, reason: "subscription_required" });
+  it("uses one session for a mock or a practice, and stops at zero", () => {
+    expect(decideAccess({ mode: "mock", trialConsumed: true, sessionsRemaining: 2 })).toEqual({ ok: true, consume: "credit" });
+    expect(decideAccess({ mode: "practice", trialConsumed: true, sessionsRemaining: 1 })).toEqual({ ok: true, consume: "credit" });
+    expect(decideAccess({ mode: "practice", trialConsumed: true, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "no_sessions_left" });
   });
 });
 

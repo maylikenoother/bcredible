@@ -1,9 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { saveProfile } from "@/app/(app)/profile/actions";
+import { REFERRAL_SOURCES } from "@/lib/referral";
 
 export type Option = { id: string; label: string; universityId?: string };
+
+type Toast = { kind: "ok" | "error"; text: string };
+
+function SaveButton() {
+  const { pending } = useFormStatus();
+  return (
+    <button className="btn btn-primary" type="submit" disabled={pending}>
+      {pending ? "Saving…" : "Save profile"}
+    </button>
+  );
+}
 
 export function ProfileForm({
   values,
@@ -15,17 +28,32 @@ export function ProfileForm({
   courses: Option[];
 }) {
   const [universityId, setUniversityId] = useState(values.universityId || "");
-  const [message, setMessage] = useState("");
+  const [toast, setToast] = useState<Toast | null>(null);
   const visibleCourses = courses.filter((course) => !universityId || course.universityId === universityId);
+
+  useEffect(() => {
+    if (!toast || toast.kind === "error") return;
+    const timer = window.setTimeout(() => setToast(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   return (
     <form
       className="stack"
       action={async (formData) => {
+        setToast(null);
         const result = await saveProfile(formData);
-        setMessage("error" in result ? result.error : "Saved. Answers are checked against these details.");
+        setToast("error" in result
+          ? { kind: "error", text: result.error }
+          : { kind: "ok", text: "Profile saved. Answers are checked against these details." });
       }}
     >
+      {toast ? (
+        <div className={`toast toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
+          <span>{toast.kind === "ok" ? "✓ " : ""}{toast.text}</span>
+          <button type="button" aria-label="Dismiss this message" onClick={() => setToast(null)}>×</button>
+        </div>
+      ) : null}
       <div className="grid-2">
         <label className="field"><span>Name</span><input name="fullName" defaultValue={values.fullName} /></label>
         <label className="field">
@@ -56,6 +84,21 @@ export function ProfileForm({
         <label className="field"><span>Distance to campus</span><input name="accommodationDistance" defaultValue={values.accommodationDistance} /></label>
         <label className="field"><span>Career goal</span><input name="careerGoal" defaultValue={values.careerGoal} /></label>
       </div>
+      <h2>Referral</h2>
+      <p className="small muted">Tell us who pointed you to Bcredible.</p>
+      <div className="grid-2">
+        <label className="field">
+          <span>Referral: who referred you?</span>
+          <select name="referralSource" defaultValue={values.referralSource}>
+            <option value="">Select one</option>
+            {REFERRAL_SOURCES.map((source) => <option key={source.value} value={source.value}>{source.label}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Name of referral / company</span>
+          <input name="referralName" defaultValue={values.referralName} placeholder="University name or agency name" />
+        </label>
+      </div>
       <h2>Money details</h2>
       <p className="small muted">Stored separately. A university or agent summary cannot read sponsor income. Use the figures from your offer, not a guess.</p>
       <div className="grid-2">
@@ -63,10 +106,13 @@ export function ProfileForm({
         <label className="field"><span>Deposit paid, GBP</span><input name="depositPaid" inputMode="decimal" defaultValue={values.depositPaid} /></label>
         <label className="field"><span>Sponsor name</span><input name="sponsorName" defaultValue={values.sponsorName} /></label>
         <label className="field"><span>Sponsor occupation</span><input name="sponsorOccupation" defaultValue={values.sponsorOccupation} /></label>
-        <label className="field"><span>Sponsor income, as you would say it</span><input name="sponsorIncome" defaultValue={values.sponsorIncome} /></label>
+        <label className="field">
+          <span>Sponsor income, GBP (£)</span>
+          <input name="sponsorIncome" inputMode="decimal" defaultValue={values.sponsorIncome} placeholder="Amount in pounds, for example 45000" />
+          <small className="muted">Enter the amount in pounds sterling (GBP). If your sponsor is paid in another currency, give the GBP equivalent.</small>
+        </label>
       </div>
-      <button className="btn btn-primary" type="submit">Save profile</button>
-      {message ? <p role="status">{message}</p> : null}
+      <SaveButton />
     </form>
   );
 }

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { CATEGORIES } from "@/lib/categories";
+import { REFERRAL_SOURCES, type ReferralSource } from "@/lib/referral";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 
 export const startSessionSchema = z.object({
   mode: z.enum(["trial", "practice", "mock"]),
-  answerSeconds: z.union([z.literal(45), z.literal(60), z.literal(90)]),
   questionCount: z.union([z.literal(1), z.literal(4), z.literal(6), z.literal(8), z.literal(10)]),
   categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length).optional(),
 });
@@ -42,7 +42,9 @@ export const profileSchema = z.object({
   depositPaid: z.string().trim().max(20).optional().default(""),
   sponsorName: z.string().trim().max(160).optional().default(""),
   sponsorOccupation: z.string().trim().max(160).optional().default(""),
-  sponsorIncome: z.string().trim().max(160).optional().default(""),
+  sponsorIncome: z.string().trim().max(40).optional().default(""),
+  referralSource: z.enum(["", ...REFERRAL_SOURCES.map((source) => source.value)] as ["", ...ReferralSource[]]).optional().default(""),
+  referralName: z.string().trim().max(160).optional().default(""),
 });
 
 export const factUpdateSchema = z.object({
@@ -71,6 +73,14 @@ export function moneyOrNull(value: string): number | null {
   const numeric = Number(trimmed.replace(/£/g, "").replace(/,/g, ""));
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1_000_000) return null;
   return Math.round(numeric * 100) / 100;
+}
+
+// Sponsor income is always held in pounds. A number like 45000 or £45,000 is stored as £45,000.
+// Anything that is not an amount in GBP returns null so the form can ask the student to correct it.
+export function gbpAmountOrNull(value: string): string | null {
+  const amount = moneyOrNull(value);
+  if (amount == null) return null;
+  return `£${amount.toLocaleString("en-GB", { maximumFractionDigits: 2 })}`;
 }
 
 export function sameOrigin(request: Request): boolean {

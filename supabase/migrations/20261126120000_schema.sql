@@ -1,4 +1,4 @@
--- CAS Ready schema. Run this in the Supabase SQL editor before the seed migration.
+-- Bcredible schema. Run this in the Supabase SQL editor before the seed migration.
 
 create extension if not exists pgcrypto;
 

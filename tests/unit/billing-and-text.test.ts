@@ -1,70 +1,49 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  normaliseStripeEvent,
-  subscriptionFromCheckout,
-  subscriptionFromDeletion,
-  subscriptionFromUpdate,
-} from "@/lib/billing/events";
+import { normaliseStripeEvent, packFromCheckout } from "@/lib/billing/events";
 import { parseModelJson, sanitiseCoachText, answerFeedbackSchema } from "@/lib/gemini/parse";
 import { buildReportPdf, pdfSafe } from "@/lib/report-pdf";
 
 describe("stripe events", () => {
-  it("grants access only when checkout is paid", () => {
-    const event = normaliseStripeEvent({
-      id: "evt_1",
-      type: "checkout.session.completed",
-      data: {
-        object: {
-          client_reference_id: "user-1",
-          customer: "cus_1",
-          subscription: "sub_1",
-          payment_status: "paid",
-          metadata: { user_id: "user-1", plan_code: "starter_monthly" },
-        },
+  const checkout = (overrides: Record<string, unknown> = {}) => normaliseStripeEvent({
+    id: "evt_1",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_1",
+        mode: "payment",
+        client_reference_id: "user-1",
+        payment_status: "paid",
+        metadata: { user_id: "user-1", plan_code: "five_practices" },
+        ...overrides,
       },
-    });
-    expect(event.kind).toBe("checkout_completed");
-    if (event.kind !== "checkout_completed") return;
-    const row = subscriptionFromCheckout(event, { code: "starter_monthly", mockQuota: 4 });
-    expect(row?.status).toBe("active");
-    expect(row?.mocksRemaining).toBe(4);
-
-    const unpaid = { ...event, paid: false };
-    expect(subscriptionFromCheckout(unpaid, { code: "starter_monthly", mockQuota: 4 })).toBeNull();
+    },
   });
 
-  it("refills the mock allowance when a new period starts and clears it on cancel", () => {
-    const existing = {
-      userId: "user-1",
-      provider: "stripe" as const,
-      providerCustomerId: "cus_1",
-      providerSubscriptionId: "sub_1",
-      planCode: "starter_monthly" as const,
-      status: "active" as const,
-      currentPeriodEnd: "2026-11-01T00:00:00.000Z",
-      mockQuota: 4,
-      mocksRemaining: 1,
-    };
-    const updated = normaliseStripeEvent({
-      id: "evt_2",
-      type: "customer.subscription.updated",
-      data: {
-        object: {
-          id: "sub_1",
-          status: "active",
-          current_period_end: Math.floor(Date.parse("2026-12-01T00:00:00.000Z") / 1000),
-          metadata: { plan_code: "starter_monthly" },
-        },
-      },
-    });
-    expect(updated.kind).toBe("subscription_updated");
-    if (updated.kind !== "subscription_updated") return;
-    const next = subscriptionFromUpdate(updated, existing, { code: "starter_monthly", mockQuota: 4 });
-    expect(next?.mocksRemaining).toBe(4);
-    expect(subscriptionFromDeletion(existing).status).toBe("canceled");
-    expect(subscriptionFromDeletion(existing).mocksRemaining).toBe(0);
+  it("adds sessions only when checkout is paid", () => {
+    const event = checkout();
+    expect(event.kind).toBe("checkout_completed");
+    if (event.kind !== "checkout_completed") return;
+    const pack = packFromCheckout(event, { code: "five_practices", sessions: 5 });
+    expect(pack?.sessionsTotal).toBe(5);
+    expect(pack?.sessionsRemaining).toBe(5);
+    expect(pack?.providerCheckoutId).toBe("cs_1");
+
+    const unpaid = { ...event, paid: false };
+    expect(packFromCheckout(unpaid, { code: "five_practices", sessions: 5 })).toBeNull();
+  });
+
+  it("ignores a plan that does not match the checkout and unknown plans", () => {
+    const event = checkout();
+    if (event.kind !== "checkout_completed") throw new Error("expected a checkout event");
+    expect(packFromCheckout(event, { code: "single_practice", sessions: 1 })).toBeNull();
+    expect(checkout({ metadata: { user_id: "user-1", plan_code: "starter_monthly" } }).kind).toBe("ignored");
+  });
+
+  it("ignores subscription-mode sessions and other event types", () => {
+    expect(checkout({ mode: "subscription" }).kind).toBe("ignored");
+    expect(normaliseStripeEvent({ id: "evt_2", type: "customer.subscription.updated", data: { object: {} } }).kind).toBe("ignored");
   });
 });
 

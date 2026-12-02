@@ -62,12 +62,24 @@ export default async function PrepPage() {
         </p>
         <FinanceCalculator rates={rates} offsetCap={asNumber(cap?.value_numeric) ?? 0} />
       </section>
-      <section className="prose">
-        <h2>Words that come up</h2>
-        <p><strong>CAS.</strong> Confirmation of Acceptance for Studies. The university sends it when it is ready to support a Student visa application.</p>
-        <p><strong>Pre-CAS interview.</strong> A check some universities run before they will issue a CAS. Many of them use a recorded portal. The result is pass or fail.</p>
-        <p><strong>Credibility.</strong> Whether you can explain your course, your money, and your plan in a way that matches your application. This app does not decide if you are credible.</p>
-        <p><strong>Maintenance.</strong> The money a Student visa application may need to show for living costs. Use the official page, and the date on the figure in this app.</p>
+      <section className="faq stack">
+        <h2>FAQ</h2>
+        <details>
+          <summary>What is a CAS?</summary>
+          <p>Confirmation of Acceptance for Studies. The university sends it when it is ready to support a Student visa application.</p>
+        </details>
+        <details>
+          <summary>What is a pre-CAS interview?</summary>
+          <p>A check some universities run before they will issue a CAS. Many of them use a recorded portal. The result is pass or fail.</p>
+        </details>
+        <details>
+          <summary>What does credibility mean?</summary>
+          <p>Whether you can explain your course, your money, and your plan in a way that matches your application. This app does not decide if you are credible.</p>
+        </details>
+        <details>
+          <summary>What is maintenance?</summary>
+          <p>The money a Student visa application may need to show for living costs. Use the official page, and the date on the figure in this app.</p>
+        </details>
       </section>
     </div>
   );

@@ -67,16 +67,38 @@ export function InterviewRoom({
   const statsRef = useRef<SpeechStats>(emptySpeech());
   const blobsRef = useRef<{ video: Blob; audio: Blob } | null>(null);
   const leftRef = useRef(0);
+  const stopRef = useRef<(() => Promise<void>) | null>(null);
+  const startedAtRef = useRef(0);
+  const draftRef = useRef("");
+  const openingRef = useRef<Promise<MediaStream> | null>(null);
+  const busyRef = useRef(false);
+  const elapsedRef = useRef<number | undefined>(undefined);
+  // Timers run inside effects that start when the phase changes. They call the newest version of
+  // these functions through this ref, so they never act on a stale answer draft or stale state.
+  const actionsRef = useRef<{
+    beginAnswer: () => Promise<void>;
+    stopRecording: (discard: boolean) => Promise<void>;
+    submitTyped: () => Promise<void>;
+  } | null>(null);
   const question = questions[index];
   const allowRerecord = mode === "practice";
 
   useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((track) => track.stop());
-      if (reviewUrl) URL.revokeObjectURL(reviewUrl);
       window.speechSynthesis?.cancel();
     };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (reviewUrl) URL.revokeObjectURL(reviewUrl);
+    };
   }, [reviewUrl]);
+
+  useEffect(() => {
+    actionsRef.current = { beginAnswer, stopRecording, submitTyped };
+  });
 
   useEffect(() => {
     if (phase !== "prep" && phase !== "record" && phase !== "type") return;
@@ -89,25 +111,43 @@ export function InterviewRoom({
       if (left <= 0) window.clearInterval(timer);
     }, 200);
     const done = window.setTimeout(() => {
-      if (phase === "prep") void beginAnswer();
-      if (phase === "record") void stopRecording(false);
-      if (phase === "type") void submitTyped();
+      if (phase === "prep") void actionsRef.current?.beginAnswer();
+      if (phase === "record") void actionsRef.current?.stopRecording(false);
+      if (phase === "type") void actionsRef.current?.submitTyped();
     }, total * 1000);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(done);
     };
-    // beginAnswer is stable enough for a timer that restarts when the phase changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, index, prepSeconds, answerSeconds]);
 
+  // Open the camera while the student reads the question, so the preview is already live when
+  // they press Record (or when recording starts by itself).
   useEffect(() => {
-    const video = videoRef.current;
-    const stream = streamRef.current;
-    if (phase !== "record" || !video || !stream) return;
-    video.srcObject = stream;
-    void video.play().catch(() => undefined);
-  }, [phase]);
+    if ((phase !== "prep" && phase !== "record") || typedOnly) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const stream = await getStream();
+        if (cancelled) return;
+        const video = videoRef.current;
+        if (video) {
+          if (video.srcObject !== stream) video.srcObject = stream;
+          await video.play().catch(() => undefined);
+        }
+      } catch (caught) {
+        console.error("camera", caught instanceof Error ? caught.name : "unknown");
+        if (cancelled) return;
+        setError("The camera or microphone could not be opened. You can answer this question by typing.");
+        setTypedOnly(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // getStream only reads refs, so the effect only needs to run when the phase changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, typedOnly]);
 
   useEffect(() => {
     if (phase !== "record") return;
@@ -132,30 +172,47 @@ export function InterviewRoom({
     setPhase("device");
   }
 
-  async function openStream() {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: { echoCancellation: true, noiseSuppression: true },
-    });
-    streamRef.current = stream;
-    if (videoRef.current) {
-      videoRef.current.srcObject = stream;
-      await videoRef.current.play();
+  function getStream(): Promise<MediaStream> {
+    if (streamRef.current?.active) return Promise.resolve(streamRef.current);
+    if (!openingRef.current) {
+      openingRef.current = navigator.mediaDevices
+        .getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: { echoCancellation: true, noiseSuppression: true },
+        })
+        .then((stream) => {
+          streamRef.current = stream;
+          return stream;
+        })
+        .finally(() => {
+          openingRef.current = null;
+        });
     }
-    return stream;
+    return openingRef.current;
+  }
+
+  function updateDraft(value: string) {
+    draftRef.current = value;
+    setDraft(value);
   }
 
   async function beginAnswer() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError("");
     leftRef.current = 0;
     statsRef.current = emptySpeech();
-    if (typedOnly) {
-      setDraft("");
-      setPhase("type");
-      return;
-    }
     try {
-      const stream = streamRef.current?.active ? streamRef.current : await openStream();
+      if (typedOnly) {
+        updateDraft("");
+        startedAtRef.current = Date.now();
+        setPhase("type");
+        return;
+      }
+      if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        throw new Error("recording-unsupported");
+      }
+      const stream = await getStream();
       const videoMime = pickMime(["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]);
       const audioMime = pickMime(["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]);
       const videoRecorder = new MediaRecorder(stream, videoMime ? { mimeType: videoMime, videoBitsPerSecond: 700_000, audioBitsPerSecond: 64_000 } : undefined);
@@ -170,6 +227,7 @@ export function InterviewRoom({
       videoRecorder.start();
       audioRecorder?.start();
       const audioContext = new AudioContext();
+      await audioContext.resume().catch(() => undefined);
       const analyser = audioContext.createAnalyser();
       audioContext.createMediaStreamSource(stream).connect(analyser);
       const bins = new Uint8Array(analyser.fftSize);
@@ -181,46 +239,56 @@ export function InterviewRoom({
         last = now;
       }, 100);
       blobsRef.current = null;
-      (videoRef.current as HTMLVideoElement & { __stop?: () => Promise<void> }).__stop = async () => {
+      stopRef.current = async () => {
         window.clearInterval(meter);
         await audioContext.close().catch(() => undefined);
         const [video, audio] = await Promise.all([videoDone(), audioDone()]);
         blobsRef.current = { video, audio };
       };
+      startedAtRef.current = Date.now();
       setPhase("record");
-    } catch {
-      setError("The camera stopped. You can finish this question by typing.");
+    } catch (caught) {
+      console.error("recording", caught instanceof Error ? caught.name : "unknown");
+      setError("Recording could not start on this device. You can finish this question by typing.");
       setTypedOnly(true);
+      updateDraft("");
+      startedAtRef.current = Date.now();
       setPhase("type");
+    } finally {
+      busyRef.current = false;
     }
   }
 
   async function stopRecording(discard: boolean) {
-    const stopper = (videoRef.current as HTMLVideoElement & { __stop?: () => Promise<void> } | null)?.__stop;
+    const stopper = stopRef.current;
+    stopRef.current = null;
     if (stopper) await stopper();
+    else if (!discard) return; // This recording was already stopped, so do not save it twice.
     if (discard) {
       blobsRef.current = null;
       setPhase("prep");
       return;
     }
+    const elapsedMs = Math.min(answerSeconds * 1000, Math.max(1000, Date.now() - startedAtRef.current));
+    elapsedRef.current = elapsedMs;
     if (allowRerecord && blobsRef.current) {
       if (reviewUrl) URL.revokeObjectURL(reviewUrl);
       setReviewUrl(URL.createObjectURL(blobsRef.current.video));
       setPhase("review");
       return;
     }
-    await persist(blobsRef.current);
+    await persist(blobsRef.current, undefined, elapsedMs);
   }
 
   async function submitTyped() {
-    await persist(null, draft);
+    await persist(null, draftRef.current);
   }
 
-  async function persist(blobs: { video: Blob; audio: Blob } | null, typed?: string) {
+  async function persist(blobs: { video: Blob; audio: Blob } | null, typed?: string, elapsedMs?: number) {
     if (!question) return;
     setPhase("save");
     setError("");
-    const durationMs = answerSeconds * 1000;
+    const durationMs = elapsedMs ?? answerSeconds * 1000;
     const metrics = finaliseSpeech(statsRef.current, durationMs);
     let videoPath: string | undefined;
     if (blobs && blobs.video.size > 0) {
@@ -380,29 +448,43 @@ export function InterviewRoom({
                 <ul>{question.hints.map((hint) => <li key={hint}>{hint}</li>)}</ul>
               </div>
             ) : null}
-            {phase === "prep" ? <p role="status">Read the question. Recording starts in {secondsLeft} seconds.</p> : null}
-            {phase === "record" ? (
-              <p className="rec" role="status"><i /> Recording · {secondsLeft}s left</p>
+            {phase === "prep" ? (
+              <div className="stack">
+                <p role="status">
+                  Read the question. You have {answerSeconds} seconds to answer. {typedOnly ? "Typing" : "Recording"} starts by itself in {secondsLeft} seconds, or press the button when you are ready.
+                </p>
+                <button className="btn btn-primary btn-record" type="button" onClick={() => void beginAnswer()}>
+                  {typedOnly ? "Start typing now" : "● Record now"}
+                </button>
+              </div>
             ) : null}
-            {(phase === "record" || phase === "review" || phase === "save") && !typedOnly ? <video ref={videoRef} className="viewfinder" muted playsInline /> : null}
+            {phase === "record" ? (
+              <div className="stack">
+                <p className="rec" role="status"><i /> Recording · {secondsLeft}s left</p>
+                <button className="btn btn-secondary" type="button" onClick={() => void stopRecording(false)}>
+                  Finish answer
+                </button>
+              </div>
+            ) : null}
+            {(phase === "prep" || phase === "record") && !typedOnly ? <video ref={videoRef} className="viewfinder" muted playsInline /> : null}
             {phase === "type" ? (
               <>
                 <p role="status">{secondsLeft}s left to type the answer you would have said.</p>
                 <label className="field">
                   <span>Your answer</span>
-                  <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
+                  <textarea value={draft} onChange={(event) => updateDraft(event.target.value)} />
                 </label>
                 <button className="btn btn-primary" type="button" onClick={() => void submitTyped()}>Save this answer</button>
               </>
             ) : null}
             {phase === "review" && !reviewUrl ? (
-              <button className="btn btn-primary" type="button" onClick={() => void persist(blobsRef.current)}>Try saving again</button>
+              <button className="btn btn-primary" type="button" onClick={() => void persist(blobsRef.current, undefined, elapsedRef.current)}>Try saving again</button>
             ) : null}
             {phase === "review" && reviewUrl ? (
               <>
                 <video className="viewfinder" controls src={reviewUrl} />
                 <div className="actions">
-                  <button className="btn btn-primary" type="button" onClick={() => void persist(blobsRef.current)}>Use this take</button>
+                  <button className="btn btn-primary" type="button" onClick={() => void persist(blobsRef.current, undefined, elapsedRef.current)}>Use this take</button>
                   <button className="btn btn-secondary" type="button" onClick={() => void stopRecording(true)}>Record again</button>
                 </div>
               </>
@@ -425,9 +507,6 @@ export function InterviewRoom({
                   <button className="btn btn-secondary" type="button" onClick={() => setPhase("prep")}>Record again</button>
                 </div>
               </div>
-            ) : null}
-            {(phase === "prep" || phase === "record") ? (
-              <p className="small" aria-live="polite">Time remaining {secondsLeft} seconds.</p>
             ) : null}
           </section>
         ) : null}

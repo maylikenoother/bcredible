@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Disclaimer } from "@/components/site";
-import { loadProfile, loadSubscription, requireUser } from "@/lib/auth";
+import { loadProfile, loadSessionCredits, requireUser } from "@/lib/auth";
 import { bandLabel, type Band } from "@/lib/bands";
 import { asNumber, asRow, asRows, asString, categoryLabel, formatWhen } from "@/lib/text";
 import { PRIMARY_REPORT_CATEGORIES } from "@/lib/categories";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function HomeDashboard() {
   const { supabase, user } = await requireUser();
   const profile = await loadProfile(user.id);
-  const subscription = await loadSubscription(user.id);
+  const credits = await loadSessionCredits(user.id);
   const { data } = await supabase
     .from("sessions")
     .select("id, mode, status, overall_score, band, partial, created_at, category_scores")
@@ -66,9 +66,9 @@ export default async function HomeDashboard() {
             </>
           ) : <p>No finished interview yet.</p>}
           <p className="small muted">
-            {subscription && (subscription.status === "active" || subscription.status === "trialing")
-              ? `Subscription ${subscription.status}. ${subscription.mockQuota == null ? "Unlimited mocks." : `${subscription.mocksRemaining ?? 0} mocks left this period.`}`
-              : "No active subscription. The free question does not unlock a full mock."}
+            {credits.remaining > 0
+              ? `${credits.remaining} practice ${credits.remaining === 1 ? "session" : "sessions"} left.`
+              : "No practice sessions left. The free question does not unlock a full session."}
           </p>
         </article>
       </div>
