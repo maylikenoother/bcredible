@@ -195,8 +195,8 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
     .eq("session_question_id", parsed.data.sessionQuestionId)
     .maybeSingle();
   const existing = asRow(existingData);
-  if (existing && mode !== "practice" && !parsed.data.typedNotes && asString(existing.transcript)) {
-    return { ok: false, status: 409, error: "This mock does not allow a second recording of the same question." };
+  if (existing && mode !== "practice" && !parsed.data.replace && !parsed.data.typedNotes && asString(existing.transcript)) {
+    return { ok: false, status: 409, error: "Record this question again from the feedback screen. A mock and the free question can be replaced once." };
   }
 
   const context = await loadScoringContext(admin, userId);

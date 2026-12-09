@@ -8,6 +8,13 @@ import {
   type AnswerFeedback,
   type ReportNarrative,
 } from "@/lib/gemini/parse";
+import {
+  geminiGeneratePath,
+  inlineAudioPart,
+  modelsToTry,
+  shortGeminiError,
+  type GeminiPart,
+} from "@/lib/gemini/request";
 
 const COACH_RULES = `You coach students who are rehearsing a UK university pre-CAS credibility interview.
 You do not work for a university, for UK Visas and Immigration, or for Enroly.
@@ -16,8 +23,6 @@ Never judge honesty, personality, emotion, appearance, or accent.
 Never invent fees, visa rules, or course facts. If a supplied fact is marked unverified, say it needs checking on the official page.
 Give practical notes about whether the answer addresses the question and uses specific details.
 Return JSON only.`;
-
-type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 
 export async function transcribeAndCoach(input: {
   question: string;
@@ -28,7 +33,7 @@ export async function transcribeAndCoach(input: {
   audioBase64?: string;
   audioMime?: string;
 }): Promise<AnswerFeedback | null> {
-  const parts: Part[] = [
+  const parts: GeminiPart[] = [
     {
       text: `${COACH_RULES}
 
@@ -45,14 +50,8 @@ Delivery measurements: ${input.metrics}
 Supplied transcript: ${input.transcript ?? "(none)"}`,
     },
   ];
-  if (input.audioBase64 && input.audioBase64.length < 5_500_000) {
-    parts.push({
-      inline_data: {
-        mime_type: input.audioMime || "audio/webm",
-        data: input.audioBase64,
-      },
-    });
-  }
+  const audio = inlineAudioPart(input.audioBase64, input.audioMime);
+  if (audio) parts.push(audio);
   const raw = await generate(parts);
   if (!raw) return null;
   const parsed = parseModelJson(raw, answerFeedbackSchema);
@@ -83,31 +82,48 @@ Excerpts: ${input.excerpts}`,
   };
 }
 
-async function generate(parts: Part[]): Promise<string | null> {
+async function generate(parts: GeminiPart[]): Promise<string | null> {
   const env = geminiEnv();
   if (!env) return null;
-  const url = `${env.base}/v1beta/models/${encodeURIComponent(env.model)}:generateContent?key=${encodeURIComponent(env.apiKey)}`;
+  const models = modelsToTry(env.model);
+  for (let index = 0; index < models.length; index += 1) {
+    const model = models[index];
+    const outcome = await generateWithModel(env.base, env.apiKey, model, parts);
+    if (outcome.ok) return outcome.text;
+    if (outcome.status !== 404 || index === models.length - 1) return null;
+  }
+  return null;
+}
+
+async function generateWithModel(
+  base: string,
+  apiKey: string,
+  model: string,
+  parts: GeminiPart[],
+): Promise<{ ok: true; text: string | null } | { ok: false; status: number }> {
+  const path = geminiGeneratePath(base, model);
   try {
-    const response = await fetch(url, {
+    const response = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
-        generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+        generationConfig: { responseMimeType: "application/json" },
       }),
       signal: AbortSignal.timeout(25_000),
     });
     if (!response.ok) {
-      console.error("gemini request failed", response.status, env.tier);
-      return null;
+      const detail = shortGeminiError(await response.text().catch(() => ""));
+      console.error("gemini request failed", response.status, model, detail);
+      return { ok: false, status: response.status };
     }
     const body = (await response.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const text = body.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("\n") ?? "";
-    return text || null;
+    return { ok: true, text: text || null };
   } catch (error) {
-    console.error("gemini request error", error instanceof Error ? error.name : "unknown");
-    return null;
+    console.error("gemini request error", model, error instanceof Error ? error.name : "unknown");
+    return { ok: false, status: 0 };
   }
 }

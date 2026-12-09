@@ -29,7 +29,7 @@ export default function PrivacyPage() {
         <p>The camera and microphone start only after you accept the recording notice. Lighting is an average brightness check. The app does not detect faces, emotion, personality, or honesty. A count of times you leave the screen during a mock is stored as a reminder, not as an accusation.</p>
         <h2>The model provider</h2>
         {tier === "paid" ? (
-          <p>This deployment is configured as the paid Gemini tier (`GEMINI_TIER=paid`). Google&apos;s paid Gemini API terms say that prompts and responses are not used to improve Google products. Setting the variable does not itself enable billing. The operator must turn billing on in the Google project. The model name is set with `GEMINI_MODEL` and currently defaults to Gemini 2.5 Flash.</p>
+          <p>This deployment is configured as the paid Gemini tier (`GEMINI_TIER=paid`). Google&apos;s paid Gemini API terms say that prompts and responses are not used to improve Google products. Setting the variable does not itself enable billing. The operator must turn billing on in the Google project. The model name is set with `GEMINI_MODEL` and currently defaults to Gemini 3.5 Flash-Lite.</p>
         ) : (
           <p>This deployment is configured as the free Gemini tier. Google may use content sent on the free tier to improve its products. Do not say anything in an answer that you would not want processed that way. Moving to the paid tier, which Google says is not used for training, is a configuration change: enable billing on the Google project and set `GEMINI_TIER=paid`. No application code has to change.</p>
         )}

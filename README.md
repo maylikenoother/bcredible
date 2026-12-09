@@ -111,7 +111,7 @@ Open `/admin` after signing in again. You can edit maintenance figures, mark the
 
 1. Open [Google AI Studio](https://aistudio.google.com/apikey) and create an API key.
 2. Put it in `GEMINI_API_KEY`.
-3. Leave `GEMINI_MODEL=gemini-2.5-flash` unless you want a different model.
+3. Leave `GEMINI_MODEL=gemini-3.5-flash-lite` unless you want a different model. A retired id is tried once, then this model is used if the API says it is not found.
 4. Leave `GEMINI_TIER=free` while you are on the unpaid tier.
 
 The free tier may use prompts and responses to improve Google’s products. The privacy notice says so, because it reads `GEMINI_TIER`.

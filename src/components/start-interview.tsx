@@ -60,7 +60,7 @@ export function StartInterview({
         </label>
         <label className="check">
           <input type="radio" name="mode" checked={mode === "mock"} onChange={() => setMode("mock")} />
-          <span>Mock interview. No re-record, questions mixed, core topics included. {sessionNote}</span>
+          <span>Mock interview. One replacement of a saved take, questions mixed, core topics included. {sessionNote}</span>
         </label>
         <label className="check">
           <input type="radio" name="mode" checked={mode === "practice"} onChange={() => setMode("practice")} />

@@ -22,7 +22,7 @@ export function geminiEnv(): { apiKey: string; model: string; tier: GeminiTier; 
   const tier: GeminiTier = process.env.GEMINI_TIER === "paid" ? "paid" : "free";
   return {
     apiKey,
-    model: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+    model: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
     tier,
     base: (process.env.GEMINI_API_BASE?.trim() || "https://generativelanguage.googleapis.com").replace(/\/$/, ""),
   };
