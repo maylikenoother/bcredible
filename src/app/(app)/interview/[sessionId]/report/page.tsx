@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { DownloadReport } from "@/components/download-report";
 import { notFound } from "next/navigation";
+import { DeliveryNotes } from "@/components/delivery-notes";
+import { readStoredDelivery } from "@/lib/gemini/delivery";
 import { Disclaimer } from "@/components/site";
 import { requireUser } from "@/lib/auth";
 import { bandLabel, bandMeaning, type Band } from "@/lib/bands";
@@ -81,6 +83,7 @@ export default async function ReportPage({ params }: { params: Promise<{ session
               <p>Score {asNumber(answer?.answer_score) ?? "—"}. Delivery {asNumber(answer?.delivery_score) ?? "—"}. Content {asNumber(answer?.content_score) ?? "no transcript"}.</p>
               {asString(answer?.transcript) ? <p>{asString(answer?.transcript)}</p> : <p className="muted">No transcript stored.</p>}
               {asStringList(feedback?.improvements).map((item) => <p key={item}>{item}</p>)}
+              <DeliveryNotes {...readStoredDelivery(answer?.ai_feedback)} />
               {asStringList(feedback?.suggested_answer_outline).length > 0 ? (
                 <div>
                   <p><strong>Prompts for next time, not a script:</strong></p>

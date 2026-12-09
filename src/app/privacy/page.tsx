@@ -26,7 +26,7 @@ export default function PrivacyPage() {
         <h2>Why</h2>
         <p>We use this information to run your account, score practice answers, show your history, and provide the subscription you pay for. The lawful bases to confirm before launch are contract (the account and the subscription) and consent (recording, and sending audio to the model provider). A data protection impact assessment is still required before a production launch that stores student video.</p>
         <h2>Recording</h2>
-        <p>The camera and microphone start only after you accept the recording notice. Lighting is an average brightness check. The app does not detect faces, emotion, personality, or honesty. A count of times you leave the screen during a mock is stored as a reminder, not as an accusation.</p>
+        <p>The camera and microphone start only after you accept the recording notice. The recording is analysed to give delivery feedback. This is practice only and does not predict a CAS or a visa. Lighting is an average brightness check. The app does not detect faces, emotion, personality, or honesty, and it does not judge identity, appearance, accent, or ethnicity. A count of times you leave the screen during a mock is stored as a reminder, not as an accusation.</p>
         <h2>The model provider</h2>
         {tier === "paid" ? (
           <p>This deployment is configured as the paid Gemini tier (`GEMINI_TIER=paid`). Google&apos;s paid Gemini API terms say that prompts and responses are not used to improve Google products. Setting the variable does not itself enable billing. The operator must turn billing on in the Google project. The model name is set with `GEMINI_MODEL` and currently defaults to Gemini 3.5 Flash-Lite.</p>
