@@ -12,6 +12,7 @@ import {
   storageFailureReason,
   uploadContentType,
 } from "@/lib/recording";
+import { canRecordAgain } from "@/lib/retake";
 import { emptySpeech, finaliseSpeech, rmsFromTimeDomain, stepSpeech, type SpeechStats } from "@/lib/speech";
 
 export type RoomQuestion = {
@@ -62,6 +63,8 @@ export function InterviewRoom({
   const [phase, setPhase] = useState<Phase>(consented ? "device" : "consent");
   const [typedOnly, setTypedOnly] = useState(false);
   const [allowTypeFallback, setAllowTypeFallback] = useState(false);
+  const [savedTakes, setSavedTakes] = useState(0);
+  const [retake, setRetake] = useState(false);
   const [index, setIndex] = useState(startIndex);
   const [secondsLeft, setSecondsLeft] = useState(prepSeconds);
   const [error, setError] = useState("");
@@ -90,6 +93,7 @@ export function InterviewRoom({
   } | null>(null);
   const question = questions[index];
   const allowRerecord = mode === "practice";
+  const anotherTake = canRecordAgain(mode, savedTakes);
 
   useEffect(() => {
     return () => {
@@ -338,7 +342,7 @@ export function InterviewRoom({
         audioBase64,
         audioMime,
         leftScreenCount: leftRef.current,
-        replace: allowRerecord,
+        replace: allowRerecord || retake,
       }),
     });
     const body = await response.json().catch(() => ({}));
@@ -349,16 +353,19 @@ export function InterviewRoom({
     }
     const nextFeedback = body as Feedback;
     setFeedback(nextFeedback);
-    if (allowRerecord) {
-      setPhase("feedback");
-      return;
-    }
+    setSavedTakes((count) => count + 1);
     if (!nextFeedback.transcript) {
       setDraft("");
       setPhase("notes");
       return;
     }
-    advance();
+    setPhase("feedback");
+  }
+
+  function recordAgain() {
+    setRetake(true);
+    setError("");
+    setPhase("prep");
   }
 
   function advance() {
@@ -368,6 +375,8 @@ export function InterviewRoom({
     }
     setFeedback(null);
     setError("");
+    setSavedTakes(0);
+    setRetake(false);
     setIndex((value) => value + 1);
     setPhase("prep");
   }
@@ -429,7 +438,7 @@ export function InterviewRoom({
         <div className="room-progress" role="progressbar" aria-valuemin={1} aria-valuemax={questions.length} aria-valuenow={Math.min(index + 1, questions.length)} aria-label="Interview progress">
           <span style={{ width: `${questions.length ? (Math.min(index + 1, questions.length) / questions.length) * 100 : 0}%` }} />
         </div>
-        <p className="small">Practice only. {mode === "mock" || mode === "trial" ? "No re-record." : "You can re-record."}</p>
+        <p className="small">Practice only. {mode === "practice" ? "You can re-record." : "You can replace the saved take once."}</p>
         {error ? <p className="banner banner-warn" role="alert">{error}</p> : null}
 
         {phase === "consent" ? (
@@ -531,9 +540,12 @@ export function InterviewRoom({
             {phase === "save" ? <p role="status">Saving the answer. Keep this page open.</p> : null}
             {phase === "notes" ? (
               <>
-                <p>The recording was saved, but no transcript came back. Type a short version of what you said if you want content feedback. You still cannot re-record.</p>
+                <p>The recording was saved, but no transcript came back. Type a short version of what you said if you want content feedback, or record the answer again.</p>
                 <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
-                <button className="btn btn-primary" type="button" onClick={() => void saveNote()}>Continue</button>
+                <div className="actions">
+                  <button className="btn btn-primary" type="button" onClick={() => void saveNote()}>Continue</button>
+                  {anotherTake ? <button className="btn btn-secondary" type="button" onClick={recordAgain}>Record again</button> : null}
+                </div>
               </>
             ) : null}
             {phase === "feedback" && feedback ? (
@@ -543,7 +555,7 @@ export function InterviewRoom({
                 {feedback.flags.map((flag) => <p key={flag}>{flag}</p>)}
                 <div className="actions">
                   <button className="btn btn-primary" type="button" onClick={advance}>Next question</button>
-                  <button className="btn btn-secondary" type="button" onClick={() => setPhase("prep")}>Record again</button>
+                  {anotherTake ? <button className="btn btn-secondary" type="button" onClick={recordAgain}>Record again</button> : null}
                 </div>
               </div>
             ) : null}
