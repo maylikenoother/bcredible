@@ -9,13 +9,15 @@ const COUNTS = [4, 6, 8, 10] as const;
 export function StartInterview({
   trialAvailable,
   sessionsRemaining,
+  unlimited = false,
   answerSeconds,
 }: {
   trialAvailable: boolean;
   sessionsRemaining: number;
+  unlimited?: boolean;
   answerSeconds: number;
 }) {
-  const hasSessions = sessionsRemaining > 0;
+  const hasSessions = unlimited || sessionsRemaining > 0;
   const [mode, setMode] = useState<"trial" | "practice" | "mock">(trialAvailable ? "trial" : "mock");
   const [count, setCount] = useState<(typeof COUNTS)[number]>(8);
   const [error, setError] = useState("");
@@ -42,9 +44,11 @@ export function StartInterview({
     window.location.href = `/interview/${body.sessionId}`;
   }
 
-  const sessionNote = hasSessions
-    ? `Uses 1 of your ${sessionsRemaining} ${sessionsRemaining === 1 ? "session" : "sessions"}.`
-    : "Needs a practice pack.";
+  const sessionNote = unlimited
+    ? "Included on the Unlimited plan."
+    : hasSessions
+      ? `Uses 1 of your ${sessionsRemaining} ${sessionsRemaining === 1 ? "session" : "sessions"} this month.`
+      : "Needs a subscription.";
 
   return (
     <div className="stack">
@@ -77,7 +81,7 @@ export function StartInterview({
         <button className="btn btn-primary" type="button" disabled={pending || (mode !== "trial" && !hasSessions)} onClick={() => void start()}>
           {pending ? "Starting" : "Start now"}
         </button>
-        {!hasSessions ? <Link className="btn btn-secondary" href="/billing">Buy a practice pack</Link> : null}
+        {!hasSessions ? <Link className="btn btn-secondary" href="/billing">See subscriptions</Link> : null}
       </div>
     </div>
   );

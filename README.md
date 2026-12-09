@@ -15,11 +15,11 @@ The drawings in the interface are listed in [CREDITS.md](CREDITS.md).
 - Create an account with an email code. There is no password.
 - Save a course profile, including who referred them (agent, university, or other organisation) and the name of the referrer. Sponsor income is entered in GBP. A notification confirms the profile is saved. Answers are checked against that profile and against the stored course record.
 - Take **one free question** and see the full feedback for it.
-- Buy a practice pack to run full sessions: a **mock** (no re-record, questions drawn from the bank) or **practice** (hints and re-record). Each session uses one session from the pack.
+- Subscribe monthly to run full sessions: a **mock** (no re-record, questions drawn from the bank) or **practice** (hints and re-record). One session and Up to 2 sessions include that many interviews each billing month. Unlimited does not cap them. Each limited session uses one from the current period. The allowance resets when the next invoice is paid.
 - Check the camera, microphone, brightness, and background noise before recording. Brightness is an average of the picture. The app does not look at faces.
 - If the camera is blocked, continue by typing the answer.
 - Read a report with topic scores, a Green / Amber / Red band when there is enough text to score, the transcript, and a PDF.
-- Delete the whole account, including recordings.
+- Delete the whole account, including recordings. Deleting the account also cancels an open Stripe subscription.
 
 Full sessions stay locked until Stripe confirms the payment. The success page does not unlock anything by itself.
 
@@ -68,7 +68,8 @@ The service role key bypasses row level security. It must only live in `.env.loc
 2. Paste the whole of `supabase/migrations/20261126120000_schema.sql` and run it.
 3. New query. Paste the whole of `supabase/migrations/20261126120100_seed.sql` and run it.
 4. New query. Paste the whole of `supabase/migrations/20261126150000_clerk_auth.sql` and run it. This stores Clerk user ids and checks `auth.jwt()->>'sub'` on every private row.
-5. New query. Paste the whole of `supabase/migrations/20261202200000_session_packs_and_referral.sql` and run it. This adds the practice packs table (one row per paid checkout), the functions that use and return a session, and the referral columns on the student profile. Run it before you deploy this version, because the profile and the paywall read these columns and tables.
+5. New query. Paste the whole of `supabase/migrations/20261202200000_session_packs_and_referral.sql` and run it. This adds the older practice-pack table, the functions that used a pack, and the referral columns on the student profile.
+6. New query. Paste the whole of `supabase/migrations/20261209170000_monthly_subscriptions.sql` and run it. This adds the three monthly plans, the billing-customer link, the per-period allowance columns, and the functions that save a subscription and use or return a session. Run it before you deploy this version, because checkout and the paywall read these columns.
 
 That creates the question bank (39 questions), the University of Lincoln profile, and the maintenance figures. It also creates a private Storage bucket named `recordings`.
 
@@ -131,10 +132,10 @@ The model is instructed not to predict a CAS or a visa, and not to judge honesty
 
 Stay in **test mode** (the switch in the Stripe dashboard) until you have decided to take real payments.
 
-1. **Product catalogue → Add product**. Create three products. Each price is **one-time** (not recurring), in GBP.
-   - `Bcredible One-off practice`, £9.99. Copy the price ID (`price_...`) into `STRIPE_PRICE_SINGLE`. Gives 1 session.
-   - `Bcredible Up to 2 sessions`, £16.99. Copy the price ID into `STRIPE_PRICE_TWO`. Gives 2 sessions.
-   - `Bcredible Up to 5 sessions`, £29.99. Copy the price ID into `STRIPE_PRICE_FIVE`. Gives 5 sessions.
+1. **Product catalogue**. Use the three recurring monthly GBP prices that already exist. Each plan is its own product.
+   - `One session`, £9.99 per month. Copy the price ID (`price_...`) into `STRIPE_PRICE_SINGLE`. 1 session each billing period.
+   - `Up to 2 sessions`, £16.99 per month. Copy the price ID into `STRIPE_PRICE_TWO`. Up to 2 sessions each billing period.
+   - `Unlimited`, £29.99 per month. Copy the price ID into `STRIPE_PRICE_UNLIMITED`. No session cap. Starting interviews is still limited to 30 an hour.
 2. **Developers → API keys**. Copy the secret key (`sk_test_...`) into `STRIPE_SECRET_KEY`.
 3. Install the [Stripe CLI](https://stripe.com/docs/stripe-cli) for local webhooks:
 
@@ -147,7 +148,11 @@ The CLI prints a webhook signing secret (`whsec_...`). Put that in `STRIPE_WEBHO
 
 On Vercel you will create a different webhook endpoint (step 6). The local secret and the Vercel secret are not the same.
 
-These are one-off payments, so there is no renewal and no customer portal. A pack is added to the account only when the signed `checkout.session.completed` webhook says the payment is paid. Buying a second pack adds to the first. A session is used when a mock or practice interview starts, and is returned if the interview fails to start or is abandoned before any answer is saved. The free question is separate from the packs.
+Checkout uses subscription mode and links the Stripe customer to the Clerk user. The plan is stored only from a signed webhook, not from the success page. A new billing period starts when `invoice.paid` (or an active subscription update) moves the period forward, and that resets the allowance. `invoice.payment_failed` marks the subscription past due and does not grant a new period. Cancelled and unpaid subscriptions keep access until `current_period_end`, then stop. A session is used when a mock or practice interview starts, and is returned if the interview fails to start or is abandoned before any answer is saved. The free question is separate.
+
+**Settings → Billing → Customer portal** in Stripe must be turned on, with cancellation and the three prices available so students can change or cancel. The billing page and the account page open that portal.
+
+Manage a subscription from `/billing` or Account. A second checkout is refused while a paid period is still open.
 
 Paystack and Flutterwave are named in the code (`BILLING_PROVIDER`) so a later version can add them for cards and transfers that students in Nigeria and nearby countries actually use. They do not take payment in this version. Leave `BILLING_PROVIDER=stripe`.
 
@@ -177,7 +182,7 @@ Unit tests cover the rubric, the maintenance calculator, question selection, the
 6. In Clerk, set the webhook endpoint to `https://YOUR-APP.vercel.app/api/webhooks/clerk` for `user.created`, `user.updated`, and `user.deleted`. In Supabase, add Clerk as a third-party auth provider with domain `boss-minnow-9913.clerk.accounts.dev`.
 7. In Stripe **Developers → Webhooks → Add endpoint**:
    - URL: `https://YOUR-APP.vercel.app/api/billing/webhook`
-   - Events: `checkout.session.completed`
+   - Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`
    - Copy that endpoint’s signing secret into the Vercel `STRIPE_WEBHOOK_SECRET` and redeploy.
 8. Vercel Cron calls `/api/cron/retention` once a day. It only runs if `CRON_SECRET` is set. The request must send `Authorization: Bearer <CRON_SECRET>`. Vercel Cron does not add that header by itself on every plan. If the job is not authorised, call the URL from a scheduler that can set the header, or add the header in a Vercel cron proxy you control. Until it runs, use **Settings → Delete everything** and the 90-day dates stored on each answer. Scores are kept when the job runs; video, transcript, and model notes are cleared.
 
@@ -261,7 +266,7 @@ npx supabase db reset
 
 ## Open points for the owner
 
-- Confirm the pack prices (£9.99 for 1 session, £16.99 for 2, £29.99 for 5) and the standard answer time (90 seconds, in `src/lib/timing.ts`).
+- Confirm the monthly prices (£9.99 for 1 session, £16.99 for up to 2, £29.99 for Unlimited) and the standard answer time (90 seconds, in `src/lib/timing.ts`).
 - Confirm Lincoln as the first university, and which courses to add next.
 - Have an admissions or compliance person review the questions, the hints, and the Green / Amber / Red bands.
 - Re-check GOV.UK maintenance figures on and after 30 November 2026, then update `/admin`.

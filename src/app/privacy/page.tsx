@@ -21,10 +21,10 @@ export default function PrivacyPage() {
           <li>Study profile: university, course, qualifications, English test, accommodation plans, and career goal.</li>
           <li>Money details you choose to type: tuition, deposit, sponsor name, occupation, and income. Sponsor income is stored in a separate table that the student can read and that the university and agent views cannot.</li>
           <li>Interview data: video, audio, a transcript, timing measurements, scores, and the written feedback.</li>
-          <li>Payment references from Stripe: the checkout id and the practice pack bought. Card numbers stay with Stripe.</li>
+          <li>Payment references from Stripe: the customer id, the subscription, and its status. Card numbers stay with Stripe.</li>
         </ul>
         <h2>Why</h2>
-        <p>We use this information to run your account, score practice answers, show your history, and provide the practice pack you pay for. The lawful bases to confirm before launch are contract (the account and the practice pack) and consent (recording, and sending audio to the model provider). A data protection impact assessment is still required before a production launch that stores student video.</p>
+        <p>We use this information to run your account, score practice answers, show your history, and provide the subscription you pay for. The lawful bases to confirm before launch are contract (the account and the subscription) and consent (recording, and sending audio to the model provider). A data protection impact assessment is still required before a production launch that stores student video.</p>
         <h2>Recording</h2>
         <p>The camera and microphone start only after you accept the recording notice. Lighting is an average brightness check. The app does not detect faces, emotion, personality, or honesty. A count of times you leave the screen during a mock is stored as a reminder, not as an accusation.</p>
         <h2>The model provider</h2>

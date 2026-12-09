@@ -49,6 +49,21 @@ export function stripeEnv(): { secretKey: string; webhookSecret: string } | null
   return { secretKey, webhookSecret };
 }
 
+function stripePriceId(name: string): string | null {
+  const value = process.env[name]?.trim() ?? "";
+  if (!value.startsWith("price_")) return null;
+  return value;
+}
+
+// Recurring monthly GBP prices: One session, Up to 2 sessions, and Unlimited.
+export function stripeSubscriptionPrices(): { single: string; two: string; unlimited: string } | null {
+  const single = stripePriceId("STRIPE_PRICE_SINGLE");
+  const two = stripePriceId("STRIPE_PRICE_TWO");
+  const unlimited = stripePriceId("STRIPE_PRICE_UNLIMITED");
+  if (!single || !two || !unlimited) return null;
+  return { single, two, unlimited };
+}
+
 export function billingProviderName(): "stripe" | "paystack" | "flutterwave" {
   const value = process.env.BILLING_PROVIDER ?? "stripe";
   if (value === "paystack" || value === "flutterwave") return value;
