@@ -317,8 +317,9 @@ export function InterviewRoom({
     }
     let audioBase64: string | undefined;
     let audioMime: string | undefined;
-    const audioBlob = blobs && blobs.audio.size > 0 ? blobs.audio : blobs && blobs.video.size > 0 && blobs.video.size < 3_500_000 ? blobs.video : null;
-    if (audioBlob && audioBlob.size < 3_500_000) {
+    // Keep the JSON small. The video is already in storage; only a short audio track rides in the request.
+    const audioBlob = blobs && blobs.audio.size > 0 && blobs.audio.size <= 1_200_000 ? blobs.audio : null;
+    if (audioBlob) {
       audioBase64 = await blobToBase64(audioBlob);
       audioMime = uploadContentType(audioBlob.type || "audio/webm");
     }

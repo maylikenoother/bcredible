@@ -64,6 +64,9 @@ describe("speech measurements", () => {
     stats = stepSpeech(stats, 0.05, 1000);
     const finalStats = finaliseSpeech(stats, 7000);
     expect(finalStats.speechDelayMs).toBe(2000);
+    const fractional = finaliseSpeech(stepSpeech(emptySpeech(), 0.001, 12.4), 90_000);
+    expect(Number.isInteger(fractional.speechDelayMs)).toBe(true);
+    expect(Number.isInteger(fractional.longestSilenceMs)).toBe(true);
     expect(finalStats.longestSilenceMs).toBe(3000);
     expect(finalStats.speakingRatio).toBeCloseTo(2000 / 7000);
   });

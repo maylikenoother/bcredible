@@ -137,9 +137,33 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
   return { ok: true, data: { sessionId, resumed: false } };
 }
 
+const MAX_TRANSCRIBE_BYTES = 3_000_000;
+
+async function readRecording(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  path: string,
+): Promise<{ base64: string; mime: string } | null> {
+  const { data, error } = await admin.storage.from("recordings").download(path);
+  if (error || !data) {
+    console.error("recording read failed", error?.message ?? "empty");
+    return null;
+  }
+  if (data.size > MAX_TRANSCRIBE_BYTES) {
+    console.error("recording too large to transcribe", data.size);
+    return null;
+  }
+  const bytes = Buffer.from(await data.arrayBuffer());
+  const mime = (data.type || "video/webm").split(";")[0]?.slice(0, 80) || "video/webm";
+  return { base64: bytes.toString("base64"), mime };
+}
+
 export async function saveAnswer(userId: string, sessionId: string, body: unknown): Promise<Result<Record<string, unknown>>> {
   const parsed = answerPayloadSchema.safeParse(body);
-  if (!parsed.success) return { ok: false, status: 400, error: "That answer could not be read. Try again." };
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "body").join(",");
+    console.error("answer payload rejected", fields || "body");
+    return { ok: false, status: 400, error: "That answer could not be read. Try again." };
+  }
   const admin = createAdminClient();
   if (!admin) return { ok: false, status: 500, error: "The server database key is not configured." };
   await ensureProfile(userId, await apiUserEmail());
@@ -177,17 +201,28 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
 
   const context = await loadScoringContext(admin, userId);
   const supplied = (parsed.data.transcript || parsed.data.typedNotes || "").trim();
+  const videoPath = safeVideoPath(userId, parsed.data.videoPath);
+  let audioBase64 = parsed.data.audioBase64;
+  let audioMime = parsed.data.audioMime;
+  if (!audioBase64 && videoPath) {
+    const stored = await readRecording(admin, videoPath);
+    if (stored) {
+      audioBase64 = stored.base64;
+      audioMime = stored.mime;
+    }
+  }
   let ai: Awaited<ReturnType<typeof transcribeAndCoach>> = null;
-  if (supplied || parsed.data.audioBase64) {
+  if (supplied || audioBase64) {
     ai = await transcribeAndCoach({
       question: asString(sessionQuestion.prompt) ?? "",
       profile: context.profileText,
       courseRecord: context.courseText,
       metrics: `delay ${parsed.data.speechDelayMs}ms, longest silence ${parsed.data.longestSilenceMs}ms, speaking ratio ${parsed.data.speakingRatio}`,
       transcript: supplied || null,
-      audioBase64: parsed.data.audioBase64,
-      audioMime: parsed.data.audioMime,
+      audioBase64,
+      audioMime,
     });
+    if (audioBase64 && !ai) console.error("transcription unavailable");
   }
   const transcript = (supplied || ai?.transcript || "").trim().slice(0, 8000);
   const scored = scoreAnswer({
@@ -204,7 +239,6 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
     ai: ai ? { relevance: ai.relevance, specificity: ai.specificity } : null,
   });
 
-  const videoPath = safeVideoPath(userId, parsed.data.videoPath);
   const payload = {
     session_id: sessionId,
     session_question_id: parsed.data.sessionQuestionId,
@@ -223,7 +257,7 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
     flags: scored.flags,
     ai_feedback: ai,
     video_path: videoPath,
-    audio_sent_to_ai: Boolean(parsed.data.audioBase64),
+    audio_sent_to_ai: Boolean(audioBase64),
     left_screen_count: parsed.data.leftScreenCount ?? 0,
     retain_until: new Date(Date.now() + retentionDays() * 86_400_000).toISOString(),
   };
