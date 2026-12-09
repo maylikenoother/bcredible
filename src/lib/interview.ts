@@ -10,7 +10,8 @@ import { bandLabel } from "@/lib/bands";
 import { startSessionSchema, answerPayloadSchema } from "@/lib/validation";
 import { retentionDays } from "@/lib/env";
 import { ANSWER_SECONDS, PREP_SECONDS } from "@/lib/timing";
-import { transcribeAndCoach, coachReport } from "@/lib/gemini/client";
+import { transcribeAndCoach, coachReport, analyseDelivery } from "@/lib/gemini/client";
+import { FILE_VIDEO_BYTES, type DeliveryFeedback } from "@/lib/gemini/delivery";
 import {
   asNumber,
   asRow,
@@ -139,22 +140,33 @@ export async function startInterview(userId: string, body: unknown): Promise<Res
 
 const MAX_TRANSCRIBE_BYTES = 3_000_000;
 
-async function readRecording(
+async function readRecordingBytes(
   admin: NonNullable<ReturnType<typeof createAdminClient>>,
   path: string,
-): Promise<{ base64: string; mime: string } | null> {
+  maxBytes: number,
+): Promise<{ bytes: Buffer; mime: string } | "too_large" | null> {
   const { data, error } = await admin.storage.from("recordings").download(path);
   if (error || !data) {
     console.error("recording read failed", error?.message ?? "empty");
     return null;
   }
-  if (data.size > MAX_TRANSCRIBE_BYTES) {
-    console.error("recording too large to transcribe", data.size);
-    return null;
-  }
+  if (data.size > maxBytes) return "too_large";
   const bytes = Buffer.from(await data.arrayBuffer());
   const mime = (data.type || "video/webm").split(";")[0]?.slice(0, 80) || "video/webm";
-  return { base64: bytes.toString("base64"), mime };
+  return { bytes, mime };
+}
+
+async function readRecording(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  path: string,
+): Promise<{ base64: string; mime: string } | null> {
+  const file = await readRecordingBytes(admin, path, MAX_TRANSCRIBE_BYTES);
+  if (file === "too_large") {
+    console.error("recording too large to transcribe");
+    return null;
+  }
+  if (!file) return null;
+  return { base64: file.bytes.toString("base64"), mime: file.mime };
 }
 
 export async function saveAnswer(userId: string, sessionId: string, body: unknown): Promise<Result<Record<string, unknown>>> {
@@ -225,6 +237,25 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
     if (audioBase64 && !ai) console.error("transcription unavailable");
   }
   const transcript = (supplied || ai?.transcript || "").trim().slice(0, 8000);
+  let deliveryFeedback: DeliveryFeedback | null = null;
+  let deliveryUnavailable = false;
+  if (videoPath) {
+    const clip = await readRecordingBytes(admin, videoPath, FILE_VIDEO_BYTES);
+    if (!clip || clip === "too_large") {
+      deliveryUnavailable = true;
+      if (clip === "too_large") console.error("delivery analysis failed", 413);
+    } else {
+      deliveryFeedback = await analyseDelivery({
+        video: clip.bytes,
+        mime: clip.mime,
+        speechDelayMs: parsed.data.speechDelayMs,
+        longestSilenceMs: parsed.data.longestSilenceMs,
+        speakingRatio: parsed.data.speakingRatio,
+      });
+      deliveryUnavailable = !deliveryFeedback;
+    }
+  }
+
   const scored = scoreAnswer({
     transcript,
     durationMs: parsed.data.durationMs,
@@ -255,7 +286,9 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
     concepts_hit: scored.conceptsHit,
     concepts_missed: scored.conceptsMissed,
     flags: scored.flags,
-    ai_feedback: ai,
+    ai_feedback: ai || deliveryFeedback || deliveryUnavailable
+      ? { ...(ai ?? {}), delivery_feedback: deliveryUnavailable ? { unavailable: true } : deliveryFeedback }
+      : null,
     video_path: videoPath,
     audio_sent_to_ai: Boolean(audioBase64),
     left_screen_count: parsed.data.leftScreenCount ?? 0,
@@ -283,6 +316,8 @@ export async function saveAnswer(userId: string, sessionId: string, body: unknow
       conceptsHit: scored.conceptsHit,
       conceptsMissed: scored.conceptsMissed,
       flags: scored.flags,
+      deliveryFeedback,
+      deliveryUnavailable,
       feedback: ai
         ? {
             strengths: ai.strengths,

@@ -38,7 +38,10 @@ export function shortGeminiError(body: string): string {
   }
 }
 
-export type GeminiPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+export type GeminiPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } }
+  | { fileData: { mimeType: string; fileUri: string } };
 
 export function inlineAudioPart(base64: string | undefined, mime: string | undefined): GeminiPart | null {
   if (!base64 || base64.length >= 5_500_000) return null;

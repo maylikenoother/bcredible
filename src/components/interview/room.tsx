@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
+import { DeliveryNotes } from "@/components/delivery-notes";
 import { DeviceCheck } from "@/components/device-check";
 import { useApiFetch } from "@/lib/api-fetch";
 import { readApiError } from "@/lib/api-request";
@@ -29,6 +30,8 @@ type Feedback = {
   deliveryScore: number;
   contentScore: number | null;
   flags: string[];
+  deliveryFeedback: import("@/lib/gemini/delivery").DeliveryFeedback | null;
+  deliveryUnavailable: boolean;
   feedback: null | {
     strengths: string[];
     improvements: string[];
@@ -447,7 +450,7 @@ export function InterviewRoom({
             <p>We record video and audio. We do not look at your face.</p>
             <details>
               <summary>What is stored</summary>
-              <p>Files stay private until you delete them. Audio may be sent to Gemini for a transcript. See the privacy notice for the tier in use.</p>
+              <p>Files stay private until you delete them. The recording is analysed to give delivery feedback. This is practice only and does not predict a CAS or a visa. See the privacy notice for the tier in use.</p>
             </details>
             <label className="check">
               <input type="checkbox" checked={practiceOnly} onChange={(event) => setPracticeOnly(event.target.checked)} />
@@ -541,6 +544,7 @@ export function InterviewRoom({
             {phase === "notes" ? (
               <>
                 <p>The recording was saved, but no transcript came back. Type a short version of what you said if you want content feedback, or record the answer again.</p>
+                {feedback ? <DeliveryNotes feedback={feedback.deliveryFeedback ?? null} unavailable={feedback.deliveryUnavailable === true} /> : null}
                 <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
                 <div className="actions">
                   <button className="btn btn-primary" type="button" onClick={() => void saveNote()}>Continue</button>
@@ -550,7 +554,8 @@ export function InterviewRoom({
             ) : null}
             {phase === "feedback" && feedback ? (
               <div className="stack">
-                <p>Practice score {feedback.answerScore}. {feedback.contentScore == null ? "Delivery only, because there was no transcript." : `Content ${feedback.contentScore}, delivery ${feedback.deliveryScore}.`}</p>
+                <p>Practice score {feedback.answerScore}. {feedback.contentScore == null ? "Content score needs a transcript." : `Content ${feedback.contentScore}.`} Timing delivery {feedback.deliveryScore}.</p>
+                <DeliveryNotes feedback={feedback.deliveryFeedback ?? null} unavailable={feedback.deliveryUnavailable === true} />
                 {feedback.feedback?.improvements.map((item) => <p key={item}>{item}</p>)}
                 {feedback.flags.map((flag) => <p key={flag}>{flag}</p>)}
                 <div className="actions">
