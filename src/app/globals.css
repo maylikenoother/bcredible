@@ -20,6 +20,7 @@
   --room: #1a1028;
   --room-raised: #2a1b42;
   --focus: #3c1280;
+  --on-primary: #ffffff;
   --shadow: 0 16px 40px rgba(36, 18, 74, 0.08);
   --radius: 20px;
   color-scheme: light;
@@ -50,6 +51,7 @@
     --room: #100818;
     --room-raised: #241433;
     --focus: #f5b700;
+    --on-primary: #24124a;
     --shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
     color-scheme: dark;
   }
@@ -378,7 +380,80 @@ textarea { min-height: 120px; resize: vertical; }
 .faq details p { margin: 12px 0 0; }
 .room details summary { cursor: pointer; font-weight: 720; color: var(--gold); }
 .price-row { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; }
-.auth-card { max-width: 480px; margin: 12px auto 40px; }
+.auth-page { padding-bottom: 8px; }
+.auth-layout {
+  display: grid;
+  gap: 28px;
+  align-items: center;
+  padding: 28px 0 48px;
+}
+.auth-story { display: grid; gap: 14px; justify-items: start; }
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 760;
+  font-size: 1.2rem;
+  letter-spacing: -0.03em;
+}
+.auth-value {
+  margin: 0;
+  max-width: 16ch;
+  font-size: clamp(1.7rem, 4vw, 2.6rem);
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+}
+.auth-art { width: min(100%, 380px); height: auto; }
+.auth-panel { width: min(100%, 440px); justify-self: center; }
+.auth-panel h1 { font-size: clamp(1.6rem, 3vw, 2rem); }
+.auth-note { margin: 0; color: var(--muted); }
+.auth-panel .cl-rootBox,
+.auth-panel .cl-cardBox { width: 100%; }
+.auth-panel .cl-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.auth-panel .cl-headerTitle,
+.auth-panel .cl-formFieldLabel,
+.auth-panel .cl-socialButtonsBlockButtonText { color: var(--ink); }
+.auth-panel .cl-headerSubtitle,
+.auth-panel .cl-footerActionText,
+.auth-panel .cl-footerPages,
+.auth-panel .cl-footerPagesLink,
+.auth-panel .cl-dividerText { color: var(--muted); }
+.auth-panel .cl-formFieldInput,
+.auth-panel .cl-otpCodeFieldInput {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.auth-panel .cl-formButtonPrimary {
+  background: var(--focus);
+  color: var(--on-primary);
+}
+.auth-panel .cl-socialButtonsBlockButton {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.auth-panel .cl-footerActionLink { color: var(--purple); }
+.auth-panel .cl-footer { background: transparent; }
+.auth-panel a[href*="clerk.com"] {
+  font-size: 0.75rem;
+  opacity: 0.72;
+}
+@media (min-width: 880px) {
+  .auth-layout { grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr); gap: 56px; padding: 56px 0 72px; }
+  .auth-panel { justify-self: end; }
+}
+@media (max-width: 699px) {
+  .auth-art { width: 148px; }
+}
 
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .room :focus-visible { outline-color: var(--gold); }

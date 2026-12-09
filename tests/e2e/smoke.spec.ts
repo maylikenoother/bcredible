@@ -20,9 +20,14 @@ test("pricing, privacy, and terms are public", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Terms of use");
 });
 
-test("sign in explains the email code", async ({ page }) => {
+test("sign in and sign up use the Bcredible layout", async ({ page }) => {
   await page.goto("/sign-in");
-  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Sign in/);
+  await expect(page.getByText("10 minutes")).toBeVisible();
+  await expect(page.getByText("Rehearse the interview before the real call.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Bcredible" }).first()).toBeVisible();
+  await page.goto("/sign-up");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Create/);
   await expect(page.getByText("10 minutes")).toBeVisible();
   await page.goto("/login");
   await expect(page).toHaveURL(/\/sign-in/);

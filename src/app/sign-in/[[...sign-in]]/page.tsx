@@ -1,35 +1,33 @@
+import type { Metadata } from "next";
 import { SignIn } from "@clerk/nextjs";
-import Image from "next/image";
-import { SiteFooter, SiteHeader } from "@/components/site";
+import { AuthScreen } from "@/components/auth-screen";
 import { clerkAppearance, clerkPublishableConfigured } from "@/lib/clerk-public";
 
+export const metadata: Metadata = {
+  title: "Sign in",
+  description: "Sign in to Bcredible with an email code. The code expires after 10 minutes.",
+};
+
+const note = "A 6-digit email code. It expires after 10 minutes.";
+
 export default function SignInPage() {
+  const configured = clerkPublishableConfigured();
   return (
-    <>
-      <SiteHeader />
-      <main id="main" className="wrap section">
-        {clerkPublishableConfigured() ? (
-          <div className="auth-card stack">
-            <Image unoptimized src="/illustrations/calm.svg" alt="" width={120} height={120} />
-            <SignIn
-              appearance={clerkAppearance}
-              routing="path"
-              path="/sign-in"
-              signUpUrl="/sign-up"
-              fallbackRedirectUrl="/home"
-            />
-          </div>
-        ) : (
-          <section className="card auth-card stack">
-            <Image unoptimized src="/illustrations/calm.svg" alt="" width={120} height={120} />
-            <p className="kicker">Email code</p>
-            <h1>Sign in</h1>
-            <p>A 6-digit email code. It expires after 10 minutes.</p>
-            <p className="banner">Add the Clerk keys from <code>.env.example</code> to show the sign-in form.</p>
-          </section>
-        )}
-      </main>
-      <SiteFooter />
-    </>
+    <AuthScreen title="Sign in" note={note} showTitle={!configured}>
+      {configured ? (
+        <SignIn
+          appearance={clerkAppearance}
+          routing="path"
+          path="/sign-in"
+          signUpUrl="/sign-up"
+          fallbackRedirectUrl="/home"
+        />
+      ) : (
+        <section className="card stack">
+          <p className="kicker">Email code</p>
+          <p className="banner">Add the Clerk keys from <code>.env.example</code> to show the sign-in form.</p>
+        </section>
+      )}
+    </AuthScreen>
   );
 }

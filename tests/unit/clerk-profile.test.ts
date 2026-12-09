@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { explicitRole, primaryEmail, profileFields, roleFromPublicMetadata } from "@/lib/clerk-public";
+import { clerkAppearance, explicitRole, primaryEmail, profileFields, roleFromPublicMetadata } from "@/lib/clerk-public";
 
 const sample = {
   id: "user_123",
@@ -20,6 +20,30 @@ describe("Clerk profile sync", () => {
     expect(explicitRole({ role: "nope" })).toBeNull();
     expect(roleFromPublicMetadata({ role: "university" })).toBe("university");
     expect(primaryEmail(sample)).toBe("ada@example.com");
+  });
+});
+
+describe("sign-in appearance", () => {
+  it("uses the Bcredible tokens and turns off the development-mode warning", () => {
+    expect(clerkAppearance.variables.colorPrimary).toBe("var(--focus)");
+    expect(clerkAppearance.variables.colorPrimaryForeground).toBe("var(--on-primary)");
+    expect(clerkAppearance.variables.fontFamily).toContain("--font-sans");
+    expect(clerkAppearance.options.logoPlacement).toBe("none");
+    expect(clerkAppearance.options.socialButtonsVariant).toBe("blockButton");
+    expect(clerkAppearance.options.termsPageUrl).toBe("/terms");
+    expect(clerkAppearance.options.privacyPageUrl).toBe("/privacy");
+    expect(clerkAppearance.options.unsafe_disableDevelopmentModeWarnings).toBe(true);
+    expect(clerkAppearance.elements.formButtonPrimary.backgroundColor).toBe("var(--focus)");
+    expect(clerkAppearance.elements.socialButtonsBlockButton.border).toContain("var(--line)");
+  });
+
+  it("does not leave a CAS Ready name in the interface", () => {
+    const files = ["src/app/layout.tsx", "src/app/page.tsx", "src/components/site.tsx", "src/components/auth-screen.tsx", "src/app/sign-in/[[...sign-in]]/page.tsx", "src/app/sign-up/[[...sign-up]]/page.tsx"];
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      expect(text, file).not.toMatch(/CAS Ready/i);
+      expect(text, file).toContain("Bcredible");
+    }
   });
 });
 
