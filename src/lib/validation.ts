@@ -10,18 +10,22 @@ export const startSessionSchema = z.object({
   categories: z.array(z.enum(CATEGORIES)).max(CATEGORIES.length).optional(),
 });
 
+// The browser timer reports fractional milliseconds. Round them; rejecting the fraction
+// made every recorded answer fail before it could be scored.
+const recordedMillis = z.number().finite().min(0).max(180_000).transform((value) => Math.round(value));
+
 export const answerPayloadSchema = z.object({
   sessionQuestionId: uuid,
   transcript: z.string().max(8000).optional(),
   typedNotes: z.string().max(8000).optional(),
-  durationMs: z.number().int().min(0).max(180_000),
-  speechDelayMs: z.number().int().min(0).max(180_000),
-  longestSilenceMs: z.number().int().min(0).max(180_000),
-  speakingRatio: z.number().min(0).max(1),
+  durationMs: recordedMillis,
+  speechDelayMs: recordedMillis,
+  longestSilenceMs: recordedMillis,
+  speakingRatio: z.number().finite().min(0).max(1),
   videoPath: z.string().max(500).optional(),
   audioBase64: z.string().max(6_000_000).optional(),
-  audioMime: z.string().max(100).optional(),
-  leftScreenCount: z.number().int().min(0).max(50).optional(),
+  audioMime: z.string().max(120).optional().transform((value) => value?.split(";")[0]?.slice(0, 80)),
+  leftScreenCount: z.number().finite().min(0).max(50).optional().transform((value) => value == null ? value : Math.round(value)),
   replace: z.boolean().optional(),
 });
 

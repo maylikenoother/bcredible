@@ -56,8 +56,8 @@ export function finaliseSpeech(stats: SpeechStats, durationMs: number): {
   const delay = stats.started ? (stats.speechDelayMs ?? 0) : durationMs;
   const ratio = durationMs > 0 ? Math.min(1, stats.speakingMs / durationMs) : 0;
   return {
-    speechDelayMs: delay,
-    longestSilenceMs: stats.longestSilenceMs,
+    speechDelayMs: Math.round(delay),
+    longestSilenceMs: Math.round(stats.longestSilenceMs),
     speakingRatio: ratio,
   };
 }
