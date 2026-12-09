@@ -4,12 +4,12 @@ import { PLANS, formatPrice } from "@/lib/plans";
 import { gbpAmountOrNull, profileSchema } from "@/lib/validation";
 import { ANSWER_SECONDS } from "@/lib/timing";
 
-describe("practice packs", () => {
-  it("offers the three individual packs at the agreed prices", () => {
-    expect(PLANS.map((plan) => [plan.sessions, formatPrice(plan.amountPence)])).toEqual([
-      [1, "£9.99"],
-      [2, "£16.99"],
-      [5, "£29.99"],
+describe("monthly subscriptions", () => {
+  it("offers the three monthly plans at the agreed prices", () => {
+    expect(PLANS.map((plan) => [plan.name, plan.sessions, formatPrice(plan.amountPence), plan.interval, plan.stripePriceEnv])).toEqual([
+      ["One session", 1, "£9.99", "month", "STRIPE_PRICE_SINGLE"],
+      ["Up to 2 sessions", 2, "£16.99", "month", "STRIPE_PRICE_TWO"],
+      ["Unlimited", null, "£29.99", "month", "STRIPE_PRICE_UNLIMITED"],
     ]);
   });
 

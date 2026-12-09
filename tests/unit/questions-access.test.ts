@@ -41,7 +41,7 @@ describe("question selection", () => {
 });
 
 describe("access", () => {
-  it("allows one free question and then requires a practice pack", () => {
+  it("allows one free question and then requires a subscription", () => {
     expect(decideAccess({ mode: "trial", trialConsumed: false, sessionsRemaining: 0 })).toEqual({ ok: true, consume: "trial" });
     expect(decideAccess({ mode: "trial", trialConsumed: true, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "trial_used" });
     expect(decideAccess({ mode: "mock", trialConsumed: false, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "no_sessions_left" });
@@ -51,6 +51,7 @@ describe("access", () => {
     expect(decideAccess({ mode: "mock", trialConsumed: true, sessionsRemaining: 2 })).toEqual({ ok: true, consume: "credit" });
     expect(decideAccess({ mode: "practice", trialConsumed: true, sessionsRemaining: 1 })).toEqual({ ok: true, consume: "credit" });
     expect(decideAccess({ mode: "practice", trialConsumed: true, sessionsRemaining: 0 })).toEqual({ ok: false, reason: "no_sessions_left" });
+    expect(decideAccess({ mode: "mock", trialConsumed: true, sessionsRemaining: null })).toEqual({ ok: true, consume: "credit" });
   });
 });
 

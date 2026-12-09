@@ -4,6 +4,7 @@ import { apiUserEmail, apiUserId } from "@/lib/api-user";
 import { ensureProfile } from "@/lib/ensure-profile";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { presentSubscription, type SubscriptionView } from "@/lib/billing/state";
 import { asNumber, asRow, asRows, asString } from "@/lib/text";
 
 export async function requireUser() {
@@ -54,20 +55,44 @@ function emptyProfile(userId: string) {
 
 export type LoadedProfile = Awaited<ReturnType<typeof loadProfile>>;
 
-export async function loadSessionCredits(userId: string): Promise<{ remaining: number; purchased: number }> {
+const emptySubscription: SubscriptionView = {
+  current: false,
+  unlimited: false,
+  remaining: 0,
+  allowance: null,
+  planCode: null,
+  planName: null,
+  status: null,
+  periodEnd: null,
+  cancelAtPeriodEnd: false,
+  customerId: null,
+};
+
+export async function loadSubscription(userId: string): Promise<SubscriptionView> {
   const admin = createAdminClient();
   if (!admin) {
-    console.error("[session_packs] step=read", "missing");
-    return { remaining: 0, purchased: 0 };
+    console.error("[subscription] step=read", "missing");
+    return emptySubscription;
   }
+  const customerResult = await admin.from("billing_customers").select("provider_customer_id").eq("user_id", userId).maybeSingle();
+  if (customerResult.error) console.error("[billing_customers] step=read", customerResult.error.code, customerResult.error.message);
+  const customerId = asString(asRow(customerResult.data)?.provider_customer_id);
   const { data, error } = await admin
-    .from("session_packs")
-    .select("sessions_total, sessions_remaining")
+    .from("subscriptions")
+    .select("status, plan_code, current_period_end, cancel_at_period_end, session_allowance, sessions_used, provider_customer_id")
     .eq("user_id", userId);
-  if (error) console.error("[session_packs] step=read", error.code, error.message);
-  const rows = asRows(data);
-  return {
-    remaining: rows.reduce((sum, row) => sum + (asNumber(row.sessions_remaining) ?? 0), 0),
-    purchased: rows.reduce((sum, row) => sum + (asNumber(row.sessions_total) ?? 0), 0),
-  };
+  if (error) {
+    console.error("[subscription] step=read", error.code, error.message);
+    return { ...emptySubscription, customerId };
+  }
+  const rows = asRows(data).map((row) => ({
+    status: asString(row.status) ?? "",
+    periodEnd: asString(row.current_period_end),
+    cancelAtPeriodEnd: row.cancel_at_period_end === true,
+    allowance: row.session_allowance == null ? null : asNumber(row.session_allowance),
+    sessionsUsed: asNumber(row.sessions_used) ?? 0,
+    planCode: asString(row.plan_code),
+    customerId: asString(row.provider_customer_id),
+  }));
+  return presentSubscription(rows, customerId, new Date());
 }

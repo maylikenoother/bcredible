@@ -1,48 +1,46 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { normaliseStripeEvent, packFromCheckout } from "@/lib/billing/events";
+import { normaliseStripeEvent } from "@/lib/billing/events";
 import { parseModelJson, sanitiseCoachText, answerFeedbackSchema } from "@/lib/gemini/parse";
 import { buildReportPdf, pdfSafe } from "@/lib/report-pdf";
 
 describe("stripe events", () => {
+  const prices = { price_one: "one_session" as const };
+
   const checkout = (overrides: Record<string, unknown> = {}) => normaliseStripeEvent({
     id: "evt_1",
     type: "checkout.session.completed",
+    created: 1_700_000_000,
     data: {
       object: {
         id: "cs_1",
-        mode: "payment",
-        client_reference_id: "user-1",
+        mode: "subscription",
+        client_reference_id: "user_1",
+        customer: "cus_1",
+        subscription: "sub_1",
         payment_status: "paid",
-        metadata: { user_id: "user-1", plan_code: "five_practices" },
+        metadata: { user_id: "user_1", plan_code: "one_session" },
         ...overrides,
       },
     },
-  });
+  }, prices);
 
-  it("adds sessions only when checkout is paid", () => {
+  it("reads a paid subscription checkout and ignores a one-off payment", () => {
     const event = checkout();
     expect(event.kind).toBe("checkout_completed");
     if (event.kind !== "checkout_completed") return;
-    const pack = packFromCheckout(event, { code: "five_practices", sessions: 5 });
-    expect(pack?.sessionsTotal).toBe(5);
-    expect(pack?.sessionsRemaining).toBe(5);
-    expect(pack?.providerCheckoutId).toBe("cs_1");
-
-    const unpaid = { ...event, paid: false };
-    expect(packFromCheckout(unpaid, { code: "five_practices", sessions: 5 })).toBeNull();
+    expect(event.paid).toBe(true);
+    expect(event.userId).toBe("user_1");
+    expect(event.subscriptionId).toBe("sub_1");
+    expect(checkout({ payment_status: "unpaid" }).kind).toBe("checkout_completed");
+    const unpaid = checkout({ payment_status: "unpaid" });
+    if (unpaid.kind !== "checkout_completed") throw new Error("expected checkout");
+    expect(unpaid.paid).toBe(false);
+    expect(checkout({ mode: "payment" }).kind).toBe("ignored");
   });
 
-  it("ignores a plan that does not match the checkout and unknown plans", () => {
-    const event = checkout();
-    if (event.kind !== "checkout_completed") throw new Error("expected a checkout event");
-    expect(packFromCheckout(event, { code: "single_practice", sessions: 1 })).toBeNull();
-    expect(checkout({ metadata: { user_id: "user-1", plan_code: "starter_monthly" } }).kind).toBe("ignored");
-  });
-
-  it("ignores subscription-mode sessions and other event types", () => {
-    expect(checkout({ mode: "subscription" }).kind).toBe("ignored");
+  it("ignores a subscription event that has no id", () => {
     expect(normaliseStripeEvent({ id: "evt_2", type: "customer.subscription.updated", data: { object: {} } }).kind).toBe("ignored");
   });
 });

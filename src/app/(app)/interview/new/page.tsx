@@ -2,14 +2,14 @@ import Link from "next/link";
 import { Disclaimer } from "@/components/site";
 import { StartInterview } from "@/components/start-interview";
 import { ANSWER_SECONDS } from "@/lib/timing";
-import { loadProfile, loadSessionCredits, requireUser } from "@/lib/auth";
+import { loadProfile, loadSubscription, requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewInterviewPage() {
   const { user } = await requireUser();
   const profile = await loadProfile(user.id);
-  const credits = await loadSessionCredits(user.id);
+  const subscription = await loadSubscription(user.id);
 
   return (
     <div className="stack-lg" style={{ maxWidth: 760 }}>
@@ -21,7 +21,8 @@ export default async function NewInterviewPage() {
       {!profile.fullName ? <p className="banner">Add your course on the <Link href="/profile">profile</Link> first if you can. The feedback checks your answer against it.</p> : null}
       <StartInterview
         trialAvailable={!profile.trialConsumed}
-        sessionsRemaining={credits.remaining}
+        sessionsRemaining={subscription.remaining}
+        unlimited={subscription.unlimited}
         answerSeconds={ANSWER_SECONDS}
       />
     </div>

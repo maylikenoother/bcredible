@@ -120,7 +120,7 @@ export default function HomePage() {
           <section className="section" aria-labelledby="price-heading">
             <div className="teaser stack">
               <h2 id="price-heading">Start with one free question</h2>
-              <p>You get the score and the notes for that answer. A practice pack covers full interview sessions.</p>
+              <p>You get the score and the notes for that answer. A monthly subscription covers full interview sessions.</p>
               <Link className="btn btn-secondary" href="/pricing">See plans</Link>
             </div>
           </section>
@@ -145,7 +145,7 @@ export default function HomePage() {
             </details>
             <details>
               <summary>What&apos;s in the free trial?</summary>
-              <p>One timed question, with the score and notes for that answer. A full session needs a practice pack.</p>
+              <p>One timed question, with the score and notes for that answer. A full session needs a subscription.</p>
             </details>
           </section>
         </div>

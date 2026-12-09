@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Disclaimer, SiteFooter, SiteHeader } from "@/components/site";
-import { PLANS, formatPrice, sessionsLabel } from "@/lib/plans";
+import { PLANS, formatMonthly } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Pricing" };
 
 const faqs = [
-  ["When do my sessions appear?", "After Stripe confirms the payment. The success page does not unlock anything by itself."],
-  ["What if an interview fails to start?", "If no answer was saved, that session goes back to your pack."],
-  ["Is it a subscription?", "No. Each pack is a single payment. Nothing renews and nothing is charged again."],
+  ["When does a subscription start?", "After Stripe confirms the first payment. The success page does not unlock anything by itself."],
+  ["What if an interview fails to start?", "If no answer was saved, that session goes back to this month's allowance."],
+  ["Does it renew?", "Yes. Each plan is billed every month until you cancel. Cancel in the billing portal. You keep access until the end of the period you have paid for."],
+  ["What if a payment fails?", "You keep the sessions already paid for until that period ends. A new period starts when the next invoice is paid."],
 ];
 
 export default function PricingPage() {
@@ -18,7 +19,7 @@ export default function PricingPage() {
       <main id="main" className="wrap section stack-lg">
         <div>
           <h1>One free question.</h1>
-          <p className="lede">Then a one-off practice pack for full interview sessions.</p>
+          <p className="lede">Then a monthly subscription for full interview sessions.</p>
           <Disclaimer />
         </div>
         <div className="grid-3">
@@ -31,9 +32,9 @@ export default function PricingPage() {
           {PLANS.map((plan) => (
             <article className="card stack" key={plan.code}>
               <h2>{plan.name}</h2>
-              <p className="score-figure" style={{ fontSize: "2.4rem" }}>{formatPrice(plan.amountPence)}</p>
-              <p>{plan.description} {sessionsLabel(plan.sessions)}, one payment.</p>
-              <Link className="btn btn-primary" href="/billing">Buy now</Link>
+              <p className="score-figure" style={{ fontSize: "2.4rem" }}>{formatMonthly(plan.amountPence)}</p>
+              <p>{plan.description}</p>
+              <Link className="btn btn-primary" href="/billing">Subscribe</Link>
             </article>
           ))}
         </div>
