@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { typingIsOnlyOption } from "@/lib/recording";
 import { averageLuminance, lightingVerdict, rmsFromTimeDomain } from "@/lib/speech";
 
-export function DeviceCheck({ onCamera, onTyped }: { onCamera: () => void; onTyped: () => void }) {
+export function DeviceCheck({ onCamera, onTyped }: { onCamera: (stream: MediaStream) => void; onTyped: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -96,6 +97,10 @@ export function DeviceCheck({ onCamera, onTyped }: { onCamera: () => void; onTyp
   }
 
   const voiceOk = voice.startsWith("We can hear");
+  const recordingSupported = !typingIsOnlyOption({
+    mediaRecorder: typeof MediaRecorder !== "undefined",
+    getUserMedia: typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia),
+  });
 
   return (
     <section className="room-card">
@@ -106,6 +111,7 @@ export function DeviceCheck({ onCamera, onTyped }: { onCamera: () => void; onTyp
       <p role="status">{light}</p>
       <p role="status">{voice}</p>
       <p role="status">{noise}</p>
+      {live && !recordingSupported ? <p className="banner banner-warn" role="alert">This browser can show the camera but cannot record video. Use Chrome or Safari, or continue by typing.</p> : null}
       {error ? <p className="banner banner-warn" role="alert">{error}</p> : null}
       <div className="actions">
         <button className="btn btn-primary" type="button" onClick={start}>Open camera and microphone</button>
@@ -121,7 +127,19 @@ export function DeviceCheck({ onCamera, onTyped }: { onCamera: () => void; onTyp
         <span>My passport is nearby. We do not photograph it.</span>
       </label>
       <div className="actions">
-        <button className="btn btn-primary" type="button" disabled={!live || !voiceOk || !alone || !passport} onClick={() => { streamRef.current?.getTracks().forEach((track) => track.stop()); onCamera(); }}>
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={!live || !voiceOk || !alone || !passport || !recordingSupported}
+          onClick={() => {
+            const stream = streamRef.current;
+            if (!stream) return;
+            // Keep this stream. Stopping it and opening the camera again from a timer
+            // is rejected by Safari, and the interview then falls through to typing.
+            streamRef.current = null;
+            onCamera(stream);
+          }}
+        >
           Start the timed answers
         </button>
         <button className="btn btn-ghost" type="button" onClick={onTyped}>Continue without a camera</button>

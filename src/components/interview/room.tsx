@@ -5,6 +5,13 @@ import { useAuth } from "@clerk/nextjs";
 import { DeviceCheck } from "@/components/device-check";
 import { useApiFetch } from "@/lib/api-fetch";
 import { readApiError } from "@/lib/api-request";
+import {
+  mediaFailureReason,
+  openCapture,
+  recordingExtension,
+  storageFailureReason,
+  uploadContentType,
+} from "@/lib/recording";
 import { emptySpeech, finaliseSpeech, rmsFromTimeDomain, stepSpeech, type SpeechStats } from "@/lib/speech";
 
 export type RoomQuestion = {
@@ -54,6 +61,7 @@ export function InterviewRoom({
   const apiFetch = useApiFetch();
   const [phase, setPhase] = useState<Phase>(consented ? "device" : "consent");
   const [typedOnly, setTypedOnly] = useState(false);
+  const [allowTypeFallback, setAllowTypeFallback] = useState(false);
   const [index, setIndex] = useState(startIndex);
   const [secondsLeft, setSecondsLeft] = useState(prepSeconds);
   const [error, setError] = useState("");
@@ -121,8 +129,8 @@ export function InterviewRoom({
     };
   }, [phase, index, prepSeconds, answerSeconds]);
 
-  // Open the camera while the student reads the question, so the preview is already live when
-  // they press Record (or when recording starts by itself).
+  // Show the camera that already passed the check. Do not treat a preview glitch as a
+  // reason to switch the whole interview to typing.
   useEffect(() => {
     if ((phase !== "prep" && phase !== "record") || typedOnly) return;
     let cancelled = false;
@@ -131,22 +139,20 @@ export function InterviewRoom({
         const stream = await getStream();
         if (cancelled) return;
         const video = videoRef.current;
-        if (video) {
-          if (video.srcObject !== stream) video.srcObject = stream;
+        if (video && video.srcObject !== stream) {
+          video.srcObject = stream;
           await video.play().catch(() => undefined);
         }
       } catch (caught) {
         console.error("camera", caught instanceof Error ? caught.name : "unknown");
         if (cancelled) return;
-        setError("The camera or microphone could not be opened. You can answer this question by typing.");
-        setTypedOnly(true);
+        setAllowTypeFallback(true);
+        setError(mediaFailureReason(caught));
       }
     })();
     return () => {
       cancelled = true;
     };
-    // getStream only reads refs, so the effect only needs to run when the phase changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, typedOnly]);
 
   useEffect(() => {
@@ -213,19 +219,22 @@ export function InterviewRoom({
         throw new Error("recording-unsupported");
       }
       const stream = await getStream();
-      const videoMime = pickMime(["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"]);
-      const audioMime = pickMime(["audio/webm;codecs=opus", "audio/webm", "audio/mp4"]);
-      const videoRecorder = new MediaRecorder(stream, videoMime ? { mimeType: videoMime, videoBitsPerSecond: 700_000, audioBitsPerSecond: 64_000 } : undefined);
-      let audioRecorder: MediaRecorder | null = null;
-      try {
-        audioRecorder = new MediaRecorder(stream, audioMime ? { mimeType: audioMime, audioBitsPerSecond: 32_000 } : undefined);
-      } catch {
-        audioRecorder = null;
-      }
+      const capture = openCapture(stream, {
+        isTypeSupported: (mime) => MediaRecorder.isTypeSupported(mime),
+        construct: (target, options) => new MediaRecorder(target as unknown as MediaStream, options),
+        audioStream: (tracks) => new MediaStream(tracks as unknown as MediaStreamTrack[]),
+      });
+      const { video: videoRecorder, audio: audioRecorder } = capture;
       const videoDone = collect(videoRecorder);
       const audioDone = audioRecorder ? collect(audioRecorder) : async () => new Blob();
-      videoRecorder.start();
-      audioRecorder?.start();
+      startRecorder(videoRecorder);
+      if (audioRecorder) {
+        try {
+          startRecorder(audioRecorder);
+        } catch {
+          audioRecorder.stream.getTracks().forEach((track) => track.stop());
+        }
+      }
       const audioContext = new AudioContext();
       await audioContext.resume().catch(() => undefined);
       const analyser = audioContext.createAnalyser();
@@ -239,21 +248,21 @@ export function InterviewRoom({
         last = now;
       }, 100);
       blobsRef.current = null;
+      const audioTracks = audioRecorder?.stream.getTracks() ?? [];
       stopRef.current = async () => {
         window.clearInterval(meter);
         await audioContext.close().catch(() => undefined);
         const [video, audio] = await Promise.all([videoDone(), audioDone()]);
+        audioTracks.forEach((track) => track.stop());
         blobsRef.current = { video, audio };
       };
       startedAtRef.current = Date.now();
       setPhase("record");
     } catch (caught) {
       console.error("recording", caught instanceof Error ? caught.name : "unknown");
-      setError("Recording could not start on this device. You can finish this question by typing.");
-      setTypedOnly(true);
-      updateDraft("");
-      startedAtRef.current = Date.now();
-      setPhase("type");
+      setAllowTypeFallback(true);
+      setError(mediaFailureReason(caught));
+      setPhase("prep");
     } finally {
       busyRef.current = false;
     }
@@ -271,6 +280,12 @@ export function InterviewRoom({
     }
     const elapsedMs = Math.min(answerSeconds * 1000, Math.max(1000, Date.now() - startedAtRef.current));
     elapsedRef.current = elapsedMs;
+    if (!blobsRef.current || blobsRef.current.video.size === 0) {
+      setAllowTypeFallback(true);
+      setError("The recording was empty, so it was not scored. Press Record now to try again.");
+      setPhase("prep");
+      return;
+    }
     if (allowRerecord && blobsRef.current) {
       if (reviewUrl) URL.revokeObjectURL(reviewUrl);
       setReviewUrl(URL.createObjectURL(blobsRef.current.video));
@@ -292,13 +307,20 @@ export function InterviewRoom({
     const metrics = finaliseSpeech(statsRef.current, durationMs);
     let videoPath: string | undefined;
     if (blobs && blobs.video.size > 0) {
-      videoPath = await uploadVideo(userId, sessionId, question.sessionQuestionId, blobs.video, () => getToken()) ?? undefined;
+      const uploaded = await uploadVideo(userId, sessionId, question.sessionQuestionId, blobs.video, () => getToken());
+      if (!uploaded.ok) {
+        setError(uploaded.reason);
+        setPhase("review");
+        return;
+      }
+      videoPath = uploaded.path;
     }
     let audioBase64: string | undefined;
     let audioMime: string | undefined;
-    if (blobs && blobs.audio.size > 0 && blobs.audio.size < 3_500_000) {
-      audioBase64 = await blobToBase64(blobs.audio);
-      audioMime = blobs.audio.type || "audio/webm";
+    const audioBlob = blobs && blobs.audio.size > 0 ? blobs.audio : blobs && blobs.video.size > 0 && blobs.video.size < 3_500_000 ? blobs.video : null;
+    if (audioBlob && audioBlob.size < 3_500_000) {
+      audioBase64 = await blobToBase64(audioBlob);
+      audioMime = uploadContentType(audioBlob.type || "audio/webm");
     }
     const response = await apiFetch(`/api/sessions/${sessionId}/answers`, {
       method: "POST",
@@ -344,6 +366,7 @@ export function InterviewRoom({
       return;
     }
     setFeedback(null);
+    setError("");
     setIndex((value) => value + 1);
     setPhase("prep");
   }
@@ -432,8 +455,18 @@ export function InterviewRoom({
 
         {phase === "device" ? (
           <DeviceCheck
-            onCamera={() => { setTypedOnly(false); setPhase("prep"); }}
-            onTyped={() => { setTypedOnly(true); setPhase("prep"); }}
+            onCamera={(stream) => {
+              streamRef.current = stream;
+              setTypedOnly(false);
+              setAllowTypeFallback(false);
+              setError("");
+              setPhase("prep");
+            }}
+            onTyped={() => {
+              setTypedOnly(true);
+              setError("Typing is on because you continued without the camera. A video answer needs the camera check.");
+              setPhase("prep");
+            }}
           />
         ) : null}
 
@@ -456,6 +489,11 @@ export function InterviewRoom({
                 <button className="btn btn-primary btn-record" type="button" onClick={() => void beginAnswer()}>
                   {typedOnly ? "Start typing now" : "● Record now"}
                 </button>
+                {!typedOnly && allowTypeFallback ? (
+                  <button className="btn btn-ghost" type="button" onClick={() => { setTypedOnly(true); setPhase("type"); }}>
+                    Type this answer instead
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {phase === "record" ? (
@@ -492,7 +530,7 @@ export function InterviewRoom({
             {phase === "save" ? <p role="status">Saving the answer. Keep this page open.</p> : null}
             {phase === "notes" ? (
               <>
-                <p>We could not make a transcript. Type a short version of what you said if you want content feedback. You still cannot re-record.</p>
+                <p>The recording was saved, but no transcript came back. Type a short version of what you said if you want content feedback. You still cannot re-record.</p>
                 <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
                 <button className="btn btn-primary" type="button" onClick={() => void saveNote()}>Continue</button>
               </>
@@ -531,9 +569,12 @@ export function InterviewRoom({
   );
 }
 
-function pickMime(candidates: string[]): string {
-  if (typeof MediaRecorder === "undefined") return "";
-  return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate)) ?? "";
+function startRecorder(recorder: MediaRecorder) {
+  try {
+    recorder.start(250);
+  } catch {
+    recorder.start();
+  }
 }
 
 function collect(recorder: MediaRecorder): () => Promise<Blob> {
@@ -554,19 +595,24 @@ async function uploadVideo(
   questionId: string,
   blob: Blob,
   getToken: () => Promise<string | null>,
-) {
+): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
   try {
     const { createClient } = await import("@/lib/supabase/browser");
     const supabase = createClient(getToken);
-    const extension = blob.type.includes("mp4") ? "mp4" : "webm";
-    const path = `${userId}/${sessionId}/${questionId}.${extension}`;
+    const contentType = uploadContentType(blob.type || "video/webm");
+    const path = `${userId}/${sessionId}/${questionId}.${recordingExtension(contentType)}`;
     const { error } = await supabase.storage.from("recordings").upload(path, blob, {
       upsert: true,
-      contentType: blob.type || "video/webm",
+      contentType,
     });
-    return error ? null : path;
-  } catch {
-    return null;
+    if (error) return { ok: false, reason: storageFailureReason(error.message) };
+    return { ok: true, path };
+  } catch (caught) {
+    const message = caught instanceof Error ? caught.message : "";
+    if (message.includes("not configured")) {
+      return { ok: false, reason: "Video storage is not configured, so the recording was not saved." };
+    }
+    return { ok: false, reason: storageFailureReason(message) };
   }
 }
 
